@@ -336,6 +336,7 @@ export function MatchCenter() {
   const [activeGoalVideo, setActiveGoalVideo] = useState<{
     title: string;
     videoType: 'youtube' | 'mp4';
+    isShorts?: boolean;
     youtubeId?: string;
     videoUrl?: string;
     scorer: string;
@@ -346,31 +347,58 @@ export function MatchCenter() {
   } | null>(null);
 
   const handleOpenGoalVideo = (
-    event: { player: string; minute: string; detail?: string; videoUrl?: string; youtubeId?: string; youtubeUrl?: string; type?: string },
+    event: {
+      player: string;
+      minute: string;
+      detail?: string;
+      videoUrl?: string;
+      youtubeId?: string;
+      youtubeUrl?: string;
+      youtubeShortsId?: string;
+      youtubeShortsUrl?: string;
+      type?: string;
+    },
     fixture: MatchFixture
   ) => {
-    // 1. Resolve authentic YouTube ID: event first, then fixture, then fallback fixture registry
-    let resolvedYtId = event.youtubeId || extractYouTubeId(event.youtubeUrl);
-    if (!resolvedYtId && fixture.youtubeHighlightId) {
-      resolvedYtId = fixture.youtubeHighlightId;
-    }
-    if (!resolvedYtId && fixture.videoHighlightUrl) {
-      resolvedYtId = extractYouTubeId(fixture.videoHighlightUrl);
-    }
-    if (!resolvedYtId) {
-      if (fixture.id === 'l1-p11') resolvedYtId = 'yPAPpgDf6y4';
-      else if (fixture.id === 'l1-p10') resolvedYtId = 'sjFspPvdz68';
-      else if (fixture.id === 'acl2-26-md5') resolvedYtId = 'GNryrK9C_vQ';
+    // Priority 1: Direct official YouTube Shorts clip for the goal action
+    let resolvedShortsId = event.youtubeShortsId || extractYouTubeId(event.youtubeShortsUrl);
+
+    if (!resolvedShortsId) {
+      const p = event.player.toLowerCase();
+      if (fixture.id === 'l1-p11') {
+        if (p.includes('beckham')) resolvedShortsId = '0Xn6zZ_CU1o';
+        else if (p.includes('hokky') && event.minute.includes('45')) resolvedShortsId = 'oyzjq_fDMzk';
+        else if (p.includes('hokky')) resolvedShortsId = 'ApqZOuw2h1g';
+      } else if (fixture.id === 'l1-p10') {
+        if (p.includes('peralta')) resolvedShortsId = '1GtEF6MxOu4';
+        else if (p.includes('menalo')) resolvedShortsId = 'e8KmTBP291U';
+      } else if (fixture.id === 'acl2-26-md5') {
+        if (p.includes('peralta')) resolvedShortsId = '8k-Xx7Q7MaI';
+        else if (p.includes('menalo')) resolvedShortsId = 'opDMTfAyPJI';
+        else if (p.includes('beckham')) resolvedShortsId = 'ktL3ez0Ev5E';
+      }
     }
 
-    const externalUrl = resolvedYtId
+    // Priority 2: Full highlight video ID if available
+    const resolvedYtId =
+      resolvedShortsId ||
+      event.youtubeId ||
+      extractYouTubeId(event.youtubeUrl) ||
+      fixture.youtubeHighlightId ||
+      extractYouTubeId(fixture.videoHighlightUrl);
+
+    const isShorts = !!resolvedShortsId;
+    const externalUrl = resolvedShortsId
+      ? `https://www.youtube.com/shorts/${resolvedShortsId}`
+      : resolvedYtId
       ? `https://www.youtube.com/watch?v=${resolvedYtId}`
-      : fixture.videoHighlightUrl || `https://www.youtube.com/results?search_query=highlight+${encodeURIComponent(fixture.homeTeam)}+vs+${encodeURIComponent(fixture.awayTeam)}`;
+      : `https://www.youtube.com/results?search_query=shorts+gol+${encodeURIComponent(event.player)}+${encodeURIComponent(fixture.homeTeam)}+vs+${encodeURIComponent(fixture.awayTeam)}`;
 
-    // Default to YouTube to guarantee 100% correct match broadcast and avoid misleading clips
+    // Set YouTube Shorts as primary player to display only the official goal action
     setActiveGoalVideo({
       title: `Gol ${event.player} (${event.minute})`,
-      videoType: resolvedYtId ? 'youtube' : (event.videoUrl ? 'mp4' : 'youtube'),
+      videoType: resolvedYtId ? 'youtube' : event.videoUrl ? 'mp4' : 'youtube',
+      isShorts,
       youtubeId: resolvedYtId || undefined,
       videoUrl: event.videoUrl,
       scorer: event.player,
@@ -396,6 +424,7 @@ export function MatchCenter() {
     setActiveGoalVideo({
       title: `Highlight: ${fixture.homeTeam} vs ${fixture.awayTeam}`,
       videoType: 'youtube',
+      isShorts: false,
       youtubeId: resolvedYtId || undefined,
       scorer: fixture.scorers?.[0] || 'PERSIB',
       minute: 'FT',
@@ -4370,13 +4399,19 @@ export function MatchCenter() {
                 <div className="flex items-center gap-2 mb-1 flex-wrap">
                   <span
                     className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black flex items-center gap-1 border ${
-                      activeGoalVideo.videoType === 'youtube'
+                      activeGoalVideo.isShorts
+                        ? 'bg-rose-600/20 text-rose-400 border-rose-500/30'
+                        : activeGoalVideo.videoType === 'youtube'
                         ? 'bg-red-600/20 text-red-400 border-red-500/30'
                         : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                     }`}
                   >
                     <Play className="w-2.5 h-2.5 fill-current" />
-                    {activeGoalVideo.videoType === 'youtube' ? 'YOUTUBE RESMI' : 'KLIP PEMAIN'}
+                    {activeGoalVideo.isShorts
+                      ? 'YOUTUBE SHORTS GOL'
+                      : activeGoalVideo.videoType === 'youtube'
+                      ? 'YOUTUBE RESMI'
+                      : 'KLIP PEMAIN'}
                   </span>
                   <span className="text-[10px] font-mono text-slate-400 truncate">
                     {activeGoalVideo.matchTitle}
@@ -4410,7 +4445,7 @@ export function MatchCenter() {
                         : 'bg-slate-800 text-slate-300 hover:text-white'
                     }`}
                   >
-                    YouTube Resmi
+                    YouTube Shorts
                   </button>
                   <button
                     type="button"
@@ -4453,9 +4488,9 @@ export function MatchCenter() {
                     <Play className="w-7 h-7 fill-current ml-1" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-black text-white">Tayangan Resmi di YouTube</h4>
+                    <h4 className="text-sm font-black text-white">Tayangan Klip Gol di YouTube</h4>
                     <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                      Tonton cuplikan lengkap pertandingan resmi langsung melalui YouTube
+                      Tonton klip short video gol pertandingan resmi langsung di YouTube
                     </p>
                   </div>
                   <a
@@ -4464,7 +4499,7 @@ export function MatchCenter() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white shadow-md transition-all active:scale-95"
                   >
-                    <span>Buka Video di YouTube</span>
+                    <span>Buka Shorts di YouTube</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -4481,7 +4516,7 @@ export function MatchCenter() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-200">
-                    Pencetak Gol: <span className="text-emerald-400 font-black">{activeGoalVideo.scorer}</span> ({activeGoalVideo.minute})
+                    Aksi Gol: <span className="text-emerald-400 font-black">{activeGoalVideo.scorer}</span> ({activeGoalVideo.minute})
                   </p>
                   {activeGoalVideo.detail && (
                     <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
@@ -4493,8 +4528,12 @@ export function MatchCenter() {
 
               <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
-                  Siaran Resmi YouTube
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      activeGoalVideo.isShorts ? 'bg-rose-500 animate-pulse' : 'bg-red-500'
+                    } inline-block`}
+                  />
+                  {activeGoalVideo.isShorts ? 'Klip Gol YouTube Shorts' : 'Siaran Resmi YouTube'}
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -4505,7 +4544,7 @@ export function MatchCenter() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white shadow-xs transition-all active:scale-95"
                     >
-                      <span>Buka di YouTube</span>
+                      <span>{activeGoalVideo.isShorts ? 'Buka Shorts' : 'Buka di YouTube'}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}

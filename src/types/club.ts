@@ -112,6 +112,8 @@ export interface MatchEventItem {
   videoUrl?: string;
   youtubeId?: string;
   youtubeUrl?: string;
+  youtubeShortsId?: string;
+  youtubeShortsUrl?: string;
 }
 
 export interface MatchStatsSummary {
