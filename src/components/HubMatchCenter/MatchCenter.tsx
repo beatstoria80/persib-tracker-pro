@@ -324,9 +324,19 @@ export function MatchCenter() {
   const [heroLineupFilter, setHeroLineupFilter] = useState<'all' | 'persib' | 'opponent'>('all');
   const [taktikClashMode, setTaktikClashMode] = useState<'dual' | 'persib' | 'opponent'>('dual');
 
+  // Helper to extract YouTube ID from watch URL, embed URL, or short URL
+  const extractYouTubeId = (urlOrId?: string): string | null => {
+    if (!urlOrId) return null;
+    if (/^[a-zA-Z0-9_-]{11}$/.test(urlOrId)) return urlOrId;
+    const match = urlOrId.match(/(?:watch\?v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
+    return match ? match[1] : null;
+  };
+
   // Video Goal & Match Highlights Modal State
   const [activeGoalVideo, setActiveGoalVideo] = useState<{
     title: string;
+    videoType: 'youtube' | 'mp4';
+    youtubeId?: string;
     videoUrl?: string;
     scorer: string;
     minute: string;
@@ -336,44 +346,62 @@ export function MatchCenter() {
   } | null>(null);
 
   const handleOpenGoalVideo = (
-    event: { player: string; minute: string; detail?: string; videoUrl?: string; type?: string },
+    event: { player: string; minute: string; detail?: string; videoUrl?: string; youtubeId?: string; youtubeUrl?: string; type?: string },
     fixture: MatchFixture
   ) => {
-    let resolvedVideo = event.videoUrl;
-    if (!resolvedVideo) {
-      const p = event.player.toLowerCase();
-      if (p.includes('beckham')) resolvedVideo = '/Beckam.mp4';
-      else if (p.includes('peralta')) resolvedVideo = '/Peralta.mp4';
-      else if (p.includes('menalo')) resolvedVideo = '/Menalo.mp4';
-      else if (p.includes('sekulic')) resolvedVideo = '/Sekulic.mp4';
-      else if (p.includes('klok')) resolvedVideo = '/Klok.mp4';
-      else if (p.includes('haye')) resolvedVideo = '/Haye.mp4';
-      else resolvedVideo = '/Stadium_scene_logo_animation_6f37cafb.mp4';
+    // 1. Resolve authentic YouTube ID: event first, then fixture, then fallback fixture registry
+    let resolvedYtId = event.youtubeId || extractYouTubeId(event.youtubeUrl);
+    if (!resolvedYtId && fixture.youtubeHighlightId) {
+      resolvedYtId = fixture.youtubeHighlightId;
+    }
+    if (!resolvedYtId && fixture.videoHighlightUrl) {
+      resolvedYtId = extractYouTubeId(fixture.videoHighlightUrl);
+    }
+    if (!resolvedYtId) {
+      if (fixture.id === 'l1-p11') resolvedYtId = 'yPAPpgDf6y4';
+      else if (fixture.id === 'l1-p10') resolvedYtId = 'sjFspPvdz68';
+      else if (fixture.id === 'acl2-26-md5') resolvedYtId = 'GNryrK9C_vQ';
     }
 
+    const externalUrl = resolvedYtId
+      ? `https://www.youtube.com/watch?v=${resolvedYtId}`
+      : fixture.videoHighlightUrl || `https://www.youtube.com/results?search_query=highlight+${encodeURIComponent(fixture.homeTeam)}+vs+${encodeURIComponent(fixture.awayTeam)}`;
+
+    // Default to YouTube to guarantee 100% correct match broadcast and avoid misleading clips
     setActiveGoalVideo({
       title: `Gol ${event.player} (${event.minute})`,
-      videoUrl: resolvedVideo,
+      videoType: resolvedYtId ? 'youtube' : (event.videoUrl ? 'mp4' : 'youtube'),
+      youtubeId: resolvedYtId || undefined,
+      videoUrl: event.videoUrl,
       scorer: event.player,
       minute: event.minute,
       detail: event.detail,
-      matchTitle: `${fixture.homeTeam} vs ${fixture.awayTeam} - ${fixture.roundOrWeek}`,
-      externalHighlightUrl: fixture.videoHighlightUrl,
+      matchTitle: `${fixture.homeTeam} vs ${fixture.awayTeam} (${fixture.roundOrWeek})`,
+      externalHighlightUrl: externalUrl,
     });
   };
 
   const handleOpenMatchHighlight = (fixture: MatchFixture) => {
-    const goalWithVideo = fixture.detailedEvents?.find((e) => e.type === 'goal' && e.videoUrl);
-    const videoUrl = goalWithVideo?.videoUrl || '/Stadium_scene_logo_animation_6f37cafb.mp4';
+    let resolvedYtId = fixture.youtubeHighlightId || extractYouTubeId(fixture.videoHighlightUrl);
+    if (!resolvedYtId) {
+      if (fixture.id === 'l1-p11') resolvedYtId = 'yPAPpgDf6y4';
+      else if (fixture.id === 'l1-p10') resolvedYtId = 'sjFspPvdz68';
+      else if (fixture.id === 'acl2-26-md5') resolvedYtId = 'GNryrK9C_vQ';
+    }
+
+    const externalUrl = resolvedYtId
+      ? `https://www.youtube.com/watch?v=${resolvedYtId}`
+      : fixture.videoHighlightUrl || `https://www.youtube.com/results?search_query=highlight+${encodeURIComponent(fixture.homeTeam)}+vs+${encodeURIComponent(fixture.awayTeam)}`;
 
     setActiveGoalVideo({
       title: `Highlight: ${fixture.homeTeam} vs ${fixture.awayTeam}`,
-      videoUrl: videoUrl,
-      scorer: goalWithVideo?.player || fixture.scorers?.[0] || 'PERSIB',
-      minute: goalWithVideo?.minute || 'FT',
-      detail: fixture.highlights?.[0] || 'Cuplikan video aksi penting pertandingan resmi PERSIB Bandung',
+      videoType: 'youtube',
+      youtubeId: resolvedYtId || undefined,
+      scorer: fixture.scorers?.[0] || 'PERSIB',
+      minute: 'FT',
+      detail: fixture.highlights?.[0] || 'Tayangan ulang aksi pertandingan resmi dari YouTube',
       matchTitle: `${fixture.homeTeam} vs ${fixture.awayTeam} (${fixture.roundOrWeek})`,
-      externalHighlightUrl: fixture.videoHighlightUrl,
+      externalHighlightUrl: externalUrl,
     });
   };
 
@@ -4340,9 +4368,15 @@ export function MatchCenter() {
             <div className="p-4 bg-gradient-to-r from-blue-950 via-[#0E1528] to-blue-950 border-b border-blue-900/40 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 mb-1 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black flex items-center gap-1 border ${
+                      activeGoalVideo.videoType === 'youtube'
+                        ? 'bg-red-600/20 text-red-400 border-red-500/30'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                    }`}
+                  >
                     <Play className="w-2.5 h-2.5 fill-current" />
-                    VIDEO RESMI
+                    {activeGoalVideo.videoType === 'youtube' ? 'YOUTUBE RESMI' : 'KLIP PEMAIN'}
                   </span>
                   <span className="text-[10px] font-mono text-slate-400 truncate">
                     {activeGoalVideo.matchTitle}
@@ -4362,9 +4396,48 @@ export function MatchCenter() {
               </button>
             </div>
 
-            {/* Video Player */}
+            {/* Source Switcher if both YouTube and local MP4 exist */}
+            {activeGoalVideo.youtubeId && activeGoalVideo.videoUrl && (
+              <div className="px-4 py-2 bg-[#090C15] border-b border-blue-900/30 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400 font-mono">Pilih Sumber Tayangan:</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveGoalVideo((prev) => (prev ? { ...prev, videoType: 'youtube' } : null))}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${
+                      activeGoalVideo.videoType === 'youtube'
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    YouTube Resmi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveGoalVideo((prev) => (prev ? { ...prev, videoType: 'mp4' } : null))}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${
+                      activeGoalVideo.videoType === 'mp4'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-slate-800 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Klip Pemain
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Video Player (YouTube Embed or Native Video) */}
             <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-              {activeGoalVideo.videoUrl ? (
+              {activeGoalVideo.videoType === 'youtube' && activeGoalVideo.youtubeId ? (
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${activeGoalVideo.youtubeId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
+                  title={activeGoalVideo.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  className="w-full h-full border-0 select-none"
+                />
+              ) : activeGoalVideo.videoUrl ? (
                 <video
                   src={activeGoalVideo.videoUrl}
                   controls
@@ -4374,10 +4447,31 @@ export function MatchCenter() {
                 >
                   Browser Anda tidak mendukung tag video.
                 </video>
+              ) : activeGoalVideo.externalHighlightUrl ? (
+                <div className="p-8 text-center space-y-3 flex flex-col items-center justify-center">
+                  <div className="w-14 h-14 rounded-2xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-500">
+                    <Play className="w-7 h-7 fill-current ml-1" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-white">Tayangan Resmi di YouTube</h4>
+                    <p className="text-xs text-slate-400 mt-1 max-w-xs">
+                      Tonton cuplikan lengkap pertandingan resmi langsung melalui YouTube
+                    </p>
+                  </div>
+                  <a
+                    href={activeGoalVideo.externalHighlightUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white shadow-md transition-all active:scale-95"
+                  >
+                    <span>Buka Video di YouTube</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               ) : (
                 <div className="p-8 text-center space-y-2">
                   <Film className="w-12 h-12 text-slate-600 mx-auto" />
-                  <p className="text-xs text-slate-400">Cuplikan video lokal sedang dimuat...</p>
+                  <p className="text-xs text-slate-400">Cuplikan video sedang disiapkan...</p>
                 </div>
               )}
             </div>
@@ -4398,8 +4492,9 @@ export function MatchCenter() {
               </div>
 
               <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-[10px] font-mono text-slate-500">
-                  PERSIB Official Digital Media
+                <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
+                  Siaran Resmi YouTube
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -4410,7 +4505,7 @@ export function MatchCenter() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white shadow-xs transition-all active:scale-95"
                     >
-                      <span>Highlight YouTube</span>
+                      <span>Buka di YouTube</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}

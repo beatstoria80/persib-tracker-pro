@@ -110,6 +110,8 @@ export interface MatchEventItem {
   assistBy?: string;
   detail?: string;
   videoUrl?: string;
+  youtubeId?: string;
+  youtubeUrl?: string;
 }
 
 export interface MatchStatsSummary {
@@ -206,6 +208,7 @@ export interface MatchFixture {
   tacticalDuels?: TacticalDuelMatchup[];
   liveMomentumTimeline?: LiveMomentumPoint[];
   videoHighlightUrl?: string;
+  youtubeHighlightId?: string;
 }
 
 export interface LeagueStandingRow {
