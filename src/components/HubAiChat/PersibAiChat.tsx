@@ -75,7 +75,7 @@ export function PersibAiChat() {
       id: 'init-1',
       role: 'assistant',
       content:
-        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• 🏆 Hasil Pekan 10: PERSIB 2 - 1 Bali United (Comeback kilat Peralta 79\' & Menalo 81\' amankan 19 poin di papan atas!)\n• 📅 Jadwal Pekan 11: Persita Tangerang vs PERSIB (Minggu, 29 Nov 2026, 19:00 WIB di Indomilk Arena)\n• 📊 Klasemen: Posisi PERSIB di Super League (#4, 19 Poin) & Puncak Shopee Cup (#1, 6 Poin)\n• ⭐ ACL Two Asia: Rekor 100% Juara Grup E & Tiket 16 Besar Asia\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, dan Peralta.\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan langsung!',
+        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• 🏆 Hasil Pekan 10: PERSIB 2 - 1 Bali United (Comeback kilat Peralta 79\' & Menalo 81\' amankan 19 poin di papan atas!)\n• 📅 Jadwal Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB di Gelora Bung Tomo)\n• 📊 Klasemen: Posisi PERSIB di Super League (#4, 19 Poin) & Puncak Shopee Cup (#1, 6 Poin)\n• ⭐ ACL Two Asia: Rekor 100% Juara Grup E & Tiket 16 Besar Asia\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, dan Peralta.\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan langsung!',
       timestamp: 'Baru saja',
     },
   ]);

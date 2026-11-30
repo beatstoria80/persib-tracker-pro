@@ -146,9 +146,9 @@ ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI
      * Luka Menalo (#9): 8 gol, 4 assist (4 gol Super League, 2 gol ACL Two, 2 gol Shopee Cup).
      * Ragnar Oratmangoen (#77): 0 gol, 5 assist (Winger lincah andalan Bojan Hodak, belum mencetak gol di kompetisi resmi Persib, menyumbang 5 assist penting).
      * Thom Haye (#33): 1 gol, 10 assist (Top Assist Leader Super League dengan 7 assist domestik dan 10 assist total).
-     * Beckham Putra (#7): 2 gol, 5 assist (termasuk gol penutup vs FC Seoul).
+     * Beckham Putra (#7): 3 gol, 5 assist (mencetak gol vs Persita di BIS dan gol penutup vs FC Seoul).
      * Marc Klok (#23, Kapten): 1 gol, 4 assist.
-   - Terkait laga terdekat berikutnya: Laga resmi berikutnya adalah lanjutan Super League Pekan 11 menghadapi Persita Tangerang (Minggu, 29 November 2026 pukul 19:00 WIB di Indomilk Arena).
+   - Terkait laga terdekat berikutnya: Laga resmi berikutnya adalah lanjutan Super League Pekan 12 menghadapi Persebaya Surabaya (Minggu, 6 Desember 2026 pukul 15:30 WIB di Gelora Bung Tomo).
 2. PENGETAHUAN SEPAK BOLA DUNIA & TAKTIK:
    - Jika pengguna bertanya mengenai aturan sepak bola, sejarah, taktik (misal formasi Bojan Hodak 4-2-3-1, transisi cepat, high press), pemain dunia, liga Eropa, atau Timnas Indonesia, jawablah dengan komprehensif, cerdas, dan mendalam.
 3. FORMAT & GAYA JAWABAN:

@@ -342,7 +342,11 @@ export function MatchCenter() {
   const globalTodayMatch = fixtures.find((f) => isFixtureTodayWib(f.date) || f.status === 'LIVE');
   const todayFixtureInTournament = tournamentFixtures.find((f) => isFixtureTodayWib(f.date) || f.status === 'LIVE');
   const latestFinishedInTournament = [...tournamentFixtures].reverse().find((f) => f.status === 'FINISHED');
-  const nextScheduledInTournament = tournamentFixtures.find((f) => f.status === 'SCHEDULED' && !isFixtureTodayWib(f.date));
+  const nextScheduledInTournament = tournamentFixtures.find((f) => {
+    if (f.status !== 'SCHEDULED') return false;
+    if (isFixtureTodayWib(f.date)) return false;
+    return isFixtureInFuture(f.date, f.time);
+  });
 
   // Dynamic tournament-aware resolution: selected -> LIVE -> today's match -> latest finished -> next scheduled
   const currentFixture: MatchFixture =

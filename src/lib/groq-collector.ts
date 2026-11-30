@@ -227,6 +227,16 @@ export function isFixtureTodayWib(fixtureDateStr: string, nowUtc: Date = new Dat
 }
 
 export function isFixtureInFuture(fixtureDateStr: string, timeStr?: string, nowUtc: Date = new Date()): boolean {
+  // Jika hari ini adalah hari laga WIB, jangan blokir laga sore (slot 15:30 WIB)
+  const isToday = isFixtureTodayWib(fixtureDateStr, nowUtc);
+  if (isToday) {
+    const nowWib = new Date(nowUtc.getTime() + 7 * 3600 * 1000);
+    const nowWibTimeMinutes = nowWib.getUTCHours() * 60 + nowWib.getUTCMinutes();
+    // Jika waktu WIB sudah mencapai 15:00 atau lebih, masuk jendela aktif hari pertandingan
+    if (nowWibTimeMinutes >= 900) {
+      return false;
+    }
+  }
   const fDate = parseIndonesianFixtureDate(fixtureDateStr, timeStr);
   if (!fDate) return false;
   const diffMinutes = Math.floor((nowUtc.getTime() - fDate.getTime()) / 60000);
@@ -626,9 +636,11 @@ export function verifyAndHealAllFixtures(
     }
 
     // 4. GUARD KETAT LAGA MASA DEPAN (Future Matches):
-    // Jika jadwal resmi pertandingan belum tiba (lebih dari 15 menit sebelum kick-off atau tanggal di masa depan),
-    // status WAJIB tetap SCHEDULED, skor TIDAK BOLEH di-default ke 0:0, dan dilarang berubah menjadi FINISHED atau LIVE!
-    if (parsedDate && diffMinutes < -15) {
+    // Laga masa depan murni HANYA yang tanggalnya bukan hari ini dan jam kick-off belum tiba
+    const isToday = isFixtureTodayWib(fixture.date, nowDate);
+    const isFutureStrict = !isToday && isFixtureInFuture(fixture.date, f.time, nowDate);
+
+    if (isFutureStrict) {
       fixture.status = 'SCHEDULED';
       fixture.homeScore = undefined;
       fixture.awayScore = undefined;
@@ -691,31 +703,37 @@ export function verifyAndHealAllFixtures(
       );
     });
 
-    if (finishedHeadline && (diffMinutes >= 90 || isFixtureTodayWib(fixture.date, nowDate))) {
+    const isPastDate = parsedDate && !isToday && parsedDate.getTime() < (nowDate.getTime() - 3600 * 1000 * 2);
+
+    if ((finishedHeadline && (diffMinutes >= 90 || isToday)) || isPastDate) {
       fixture.status = 'FINISHED';
-      fixture.time = 'Full Time (FT)';
+      if (!fixture.time || !fixture.time.startsWith('Full Time') && fixture.time !== 'FT') {
+        fixture.time = 'Full Time (FT)';
+      }
 
       // Deteksi pola skor generik: "Persib X - Y Lawan" atau "Lawan X - Y Persib" dari headline relevan tersebut
-      const lowerHl = finishedHeadline.toLowerCase();
-      for (const keyword of opponentKeywords) {
-        const scorePattern1 = new RegExp(`persib\\s+(\\d+)\\s*[-–:]\\s*(\\d+)\\s+${keyword}`);
-        const scorePattern2 = new RegExp(`${keyword}\\s+(\\d+)\\s*[-–:]\\s*(\\d+)\\s+persib`);
+      if (finishedHeadline) {
+        const lowerHl = finishedHeadline.toLowerCase();
+        for (const keyword of opponentKeywords) {
+          const scorePattern1 = new RegExp(`persib\\s+(\\d+)\\s*[-–:]\\s*(\\d+)\\s+${keyword}`);
+          const scorePattern2 = new RegExp(`${keyword}\\s+(\\d+)\\s*[-–:]\\s*(\\d+)\\s+persib`);
 
-        const match1 = lowerHl.match(scorePattern1);
-        const match2 = lowerHl.match(scorePattern2);
+          const match1 = lowerHl.match(scorePattern1);
+          const match2 = lowerHl.match(scorePattern2);
 
-        if (match1) {
-          const persibScore = parseInt(match1[1], 10);
-          const oppScore = parseInt(match1[2], 10);
-          fixture.homeScore = isPersibHome ? persibScore : oppScore;
-          fixture.awayScore = isPersibHome ? oppScore : persibScore;
-          break;
-        } else if (match2) {
-          const oppScore = parseInt(match2[1], 10);
-          const persibScore = parseInt(match2[2], 10);
-          fixture.homeScore = isPersibHome ? persibScore : oppScore;
-          fixture.awayScore = isPersibHome ? oppScore : persibScore;
-          break;
+          if (match1) {
+            const persibScore = parseInt(match1[1], 10);
+            const oppScore = parseInt(match1[2], 10);
+            fixture.homeScore = isPersibHome ? persibScore : oppScore;
+            fixture.awayScore = isPersibHome ? oppScore : persibScore;
+            break;
+          } else if (match2) {
+            const oppScore = parseInt(match2[1], 10);
+            const persibScore = parseInt(match2[2], 10);
+            fixture.homeScore = isPersibHome ? persibScore : oppScore;
+            fixture.awayScore = isPersibHome ? oppScore : persibScore;
+            break;
+          }
         }
       }
 
@@ -1042,10 +1060,10 @@ export function computeDynamicPlayerStats(
       bShopee = { matches: 2, goals: 0, assists: 1, minutes: 130, rating: 8.7 };
       player.fitness.notes = 'Winger lincah Timnas Indonesia ("Wak Haji") nomor punggung 77. Belum mengoleksi gol, berkontribusi 5 assist di seluruh laga resmi profesional 2026/2027.';
     } else if (player.id.includes('beckham') || player.name.includes('Beckham Putra')) {
-      bLiga1 = { matches: 10, goals: 1, assists: 3, minutes: 720, rating: 8.5 };
+      bLiga1 = { matches: 11, goals: 2, assists: 3, minutes: 810, rating: 8.5 };
       bAcl = { matches: 5, goals: 1, assists: 1, minutes: 280, rating: 8.8 };
       bShopee = { matches: 2, goals: 0, assists: 1, minutes: 120, rating: 8.4 };
-      player.fitness.notes = 'Playmaker lincah produk akademi asli PERSIB bernomor 7. Mengoleksi 2 gol dan 5 assist di seluruh kompetisi resmi 2026/2027.';
+      player.fitness.notes = 'Playmaker lincah produk akademi asli PERSIB bernomor 7. Mengoleksi 3 gol dan 5 assist di seluruh kompetisi resmi 2026/2027 (mencetak gol tandang vs Persita di BIS).';
     } else if (player.id.includes('haye') || player.name.includes('Thom Haye')) {
       bLiga1 = { matches: 10, goals: 1, assists: 7, minutes: 880, rating: 9.2 };
       bAcl = { matches: 5, goals: 0, assists: 2, minutes: 420, rating: 9.1 };
@@ -1220,7 +1238,7 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
     }. 🇮🇩 [SUPER LEAGUE] Pekan 11 vs Persita (29 Nov). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
   } else {
     currentStageName = `⭐ Juara Grup E 15 Poin & Puncak Tiga Kompetisi: PERSIB Bandung 2026/2027`;
-    dynamicBulletin = `⭐ [ACL TWO GRUP E] Kemenangan Bersejarah! PERSIB Bandung 3 - 1 FC Seoul (Full Time di GBLA). Gol spektakuler Mariano Peralta (6'), Luka Menalo (41'), dan Beckham Putra (78') membawa Maung Bandung sapu bersih 5 laga dengan rekor 100% sempurna 15 poin resmi mengunci status Juara Grup E & tiket 16 Besar Asia! 🇮🇩 [BRI SUPER LEAGUE] Pekan 11 menanti: Persita Tangerang vs PERSIB Bandung (Minggu, 29 Nov 19:00 WIB di Indomilk Arena) pasca mengantongi 19 poin di peringkat 4 klasemen papan atas. 🌏 [SHOPEE CUP ASEAN] Puncak klasemen Grup B dengan surplus fantastis +8 gol dari 2 kemenangan beruntun bersiap melawat ke markas Lion City Sailors Singapura!`;
+    dynamicBulletin = `⭐ [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna mengunci tiket 16 Besar Asia! 🇮🇩 [BRI SUPER LEAGUE] Pasca laga Pekan 11 kontra Persita, PERSIB mengantongi 19 poin (#4) dan langsung bersiap untuk Super Big Match Klasik Pekan 12 menantang Persebaya Surabaya (Minggu, 6 Des 15:30 WIB di Gelora Bung Tomo). 🌏 [SHOPEE CUP ASEAN] Puncak klasemen Grup B dengan rekor 100% menang dan selisih gol +8!`;
   }
 
   const heroEvents =
