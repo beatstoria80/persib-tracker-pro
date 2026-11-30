@@ -23,6 +23,11 @@ import {
   Crown,
   Globe,
   Shield,
+  Play,
+  ExternalLink,
+  X,
+  Film,
+  Video,
 } from 'lucide-react';
 import {
   MatchFixture,
@@ -318,6 +323,59 @@ export function MatchCenter() {
   const [selectedMomentumIdx, setSelectedMomentumIdx] = useState<number | null>(null);
   const [heroLineupFilter, setHeroLineupFilter] = useState<'all' | 'persib' | 'opponent'>('all');
   const [taktikClashMode, setTaktikClashMode] = useState<'dual' | 'persib' | 'opponent'>('dual');
+
+  // Video Goal & Match Highlights Modal State
+  const [activeGoalVideo, setActiveGoalVideo] = useState<{
+    title: string;
+    videoUrl?: string;
+    scorer: string;
+    minute: string;
+    detail?: string;
+    matchTitle: string;
+    externalHighlightUrl?: string;
+  } | null>(null);
+
+  const handleOpenGoalVideo = (
+    event: { player: string; minute: string; detail?: string; videoUrl?: string; type?: string },
+    fixture: MatchFixture
+  ) => {
+    let resolvedVideo = event.videoUrl;
+    if (!resolvedVideo) {
+      const p = event.player.toLowerCase();
+      if (p.includes('beckham')) resolvedVideo = '/Beckam.mp4';
+      else if (p.includes('peralta')) resolvedVideo = '/Peralta.mp4';
+      else if (p.includes('menalo')) resolvedVideo = '/Menalo.mp4';
+      else if (p.includes('sekulic')) resolvedVideo = '/Sekulic.mp4';
+      else if (p.includes('klok')) resolvedVideo = '/Klok.mp4';
+      else if (p.includes('haye')) resolvedVideo = '/Haye.mp4';
+      else resolvedVideo = '/Stadium_scene_logo_animation_6f37cafb.mp4';
+    }
+
+    setActiveGoalVideo({
+      title: `Gol ${event.player} (${event.minute})`,
+      videoUrl: resolvedVideo,
+      scorer: event.player,
+      minute: event.minute,
+      detail: event.detail,
+      matchTitle: `${fixture.homeTeam} vs ${fixture.awayTeam} - ${fixture.roundOrWeek}`,
+      externalHighlightUrl: fixture.videoHighlightUrl,
+    });
+  };
+
+  const handleOpenMatchHighlight = (fixture: MatchFixture) => {
+    const goalWithVideo = fixture.detailedEvents?.find((e) => e.type === 'goal' && e.videoUrl);
+    const videoUrl = goalWithVideo?.videoUrl || '/Stadium_scene_logo_animation_6f37cafb.mp4';
+
+    setActiveGoalVideo({
+      title: `Highlight: ${fixture.homeTeam} vs ${fixture.awayTeam}`,
+      videoUrl: videoUrl,
+      scorer: goalWithVideo?.player || fixture.scorers?.[0] || 'PERSIB',
+      minute: goalWithVideo?.minute || 'FT',
+      detail: fixture.highlights?.[0] || 'Cuplikan video aksi penting pertandingan resmi PERSIB Bandung',
+      matchTitle: `${fixture.homeTeam} vs ${fixture.awayTeam} (${fixture.roundOrWeek})`,
+      externalHighlightUrl: fixture.videoHighlightUrl,
+    });
+  };
 
   // Auto-play tactical transition loop
   useEffect(() => {
@@ -863,18 +921,40 @@ export function MatchCenter() {
                           >
                             <div className="space-y-1 text-left">
                               {homeEvents.map((ev, idx) => (
-                                <div key={idx} className="flex items-center gap-1 font-semibold leading-tight">
+                                <div key={idx} className="flex items-center gap-1.5 font-semibold leading-tight">
                                   <span>{ev.type === 'goal' ? '⚽' : '🟥'}</span>
                                   <span className="truncate">{ev.player}</span>
                                   <span className="font-mono text-[9.5px] text-blue-600 dark:text-cyan-400 font-bold shrink-0">
                                     {ev.minute}
                                   </span>
+                                  {ev.type === 'goal' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenGoalVideo(ev, currentFixture)}
+                                      title={`Tonton video gol ${ev.player}`}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all active:scale-90 cursor-pointer shrink-0"
+                                    >
+                                      <Play className="w-2.5 h-2.5 fill-current" />
+                                      <span>Video</span>
+                                    </button>
+                                  )}
                                 </div>
                               ))}
                             </div>
                             <div className="space-y-1 text-right">
                               {awayEvents.map((ev, idx) => (
-                                <div key={idx} className="flex items-center justify-end gap-1 font-semibold leading-tight">
+                                <div key={idx} className="flex items-center justify-end gap-1.5 font-semibold leading-tight">
+                                  {ev.type === 'goal' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenGoalVideo(ev, currentFixture)}
+                                      title={`Tonton video gol ${ev.player}`}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all active:scale-90 cursor-pointer shrink-0"
+                                    >
+                                      <Play className="w-2.5 h-2.5 fill-current" />
+                                      <span>Video</span>
+                                    </button>
+                                  )}
                                   <span className="font-mono text-[9.5px] text-rose-500 font-bold shrink-0">
                                     {ev.minute}
                                   </span>
@@ -1065,6 +1145,82 @@ export function MatchCenter() {
                   }`}
                 >
                   🏆 {currentFixture.aggregateScore}
+                </div>
+              )}
+
+              {/* Fitur Video Gol & Cuplikan Highlight Laga */}
+              {(currentFixture.videoHighlightUrl || (currentFixture.detailedEvents && currentFixture.detailedEvents.some((e) => e.type === 'goal')) || currentFixture.status === 'FINISHED' || currentFixture.status === 'LIVE') && (
+                <div
+                  className={`mt-3 p-3 rounded-2xl border transition-all ${
+                    isPro
+                      ? 'bg-gradient-to-r from-blue-950/70 via-slate-900/90 to-blue-950/70 border-emerald-500/40 shadow-sm'
+                      : 'bg-gradient-to-r from-emerald-50/80 via-blue-50/60 to-emerald-50/80 border-emerald-200 shadow-xs'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                            Video Gol & Highlight Laga
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                            Resmi
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                          Tonton rekaman cuplikan gol & tayangan ulang pertandingan
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      {/* Tombol Klip Video Gol Pemain */}
+                      {currentFixture.detailedEvents
+                        ?.filter((e) => e.type === 'goal')
+                        .map((goalEv, gIdx) => (
+                          <button
+                            key={gIdx}
+                            type="button"
+                            onClick={() => handleOpenGoalVideo(goalEv, currentFixture)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-95 cursor-pointer"
+                          >
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                            <span>Gol {goalEv.player} ({goalEv.minute})</span>
+                          </button>
+                        ))}
+
+                      {/* Tombol Highlight Penuh */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenMatchHighlight(currentFixture)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-black transition-all active:scale-95 cursor-pointer ${
+                          isPro
+                            ? 'bg-blue-900/60 hover:bg-blue-800/80 text-cyan-300 border border-blue-700/60'
+                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                        }`}
+                      >
+                        <Film className="w-3 h-3" />
+                        <span>Cuplikan Laga</span>
+                      </button>
+
+                      {currentFixture.videoHighlightUrl && (
+                        <a
+                          href={currentFixture.videoHighlightUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition-all active:scale-95"
+                          title="Buka tayangan highlight resmi di YouTube/Vidio"
+                        >
+                          <span>YouTube</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1291,6 +1447,34 @@ export function MatchCenter() {
                                   {ev.detail}
                                 </p>
                               )}
+
+                              {ev.type === 'goal' && (
+                                <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 flex items-center gap-2 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenGoalVideo(ev, currentFixture);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10.5px] font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-95 cursor-pointer"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    <span>Tonton Video Gol ({ev.minute})</span>
+                                  </button>
+                                  {currentFixture.videoHighlightUrl && (
+                                    <a
+                                      href={currentFixture.videoHighlightUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all active:scale-95"
+                                    >
+                                      <span>Highlight Penuh</span>
+                                      <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
@@ -1305,7 +1489,16 @@ export function MatchCenter() {
                             {ev.minute}
                           </span>
                           <span className="flex-1 leading-snug">{ev.text}</span>
-                          {ev.type === 'goal' && <span className="text-base shrink-0">⚽</span>}
+                          {ev.type === 'goal' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenGoalVideo({ player: ev.text.replace(/GOOOL.*?!/i, '').trim(), minute: ev.minute, type: 'goal' }, currentFixture)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                            >
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                              <span>Video</span>
+                            </button>
+                          )}
                         </div>
                       ))
                     ) : (
@@ -4126,6 +4319,110 @@ export function MatchCenter() {
                     </div>
                   </div>
                 ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive In-App Video Goal & Match Highlights Modal */}
+      {activeGoalVideo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3.5 sm:p-5 animate-in fade-in duration-200"
+          onClick={() => setActiveGoalVideo(null)}
+        >
+          <div
+            className="bg-[#0B0F19] text-white border border-blue-500/40 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl relative animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="p-4 bg-gradient-to-r from-blue-950 via-[#0E1528] to-blue-950 border-b border-blue-900/40 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    VIDEO RESMI
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400 truncate">
+                    {activeGoalVideo.matchTitle}
+                  </span>
+                </div>
+                <h3 className="text-base font-black text-white leading-snug">
+                  {activeGoalVideo.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveGoalVideo(null)}
+                aria-label="Tutup video"
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Video Player */}
+            <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
+              {activeGoalVideo.videoUrl ? (
+                <video
+                  src={activeGoalVideo.videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-contain"
+                >
+                  Browser Anda tidak mendukung tag video.
+                </video>
+              ) : (
+                <div className="p-8 text-center space-y-2">
+                  <Film className="w-12 h-12 text-slate-600 mx-auto" />
+                  <p className="text-xs text-slate-400">Cuplikan video lokal sedang dimuat...</p>
+                </div>
+              )}
+            </div>
+
+            {/* Video Description & Action Footer */}
+            <div className="p-4 bg-[#0A0D16] space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-200">
+                    Pencetak Gol: <span className="text-emerald-400 font-black">{activeGoalVideo.scorer}</span> ({activeGoalVideo.minute})
+                  </p>
+                  {activeGoalVideo.detail && (
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                      {activeGoalVideo.detail}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-mono text-slate-500">
+                  PERSIB Official Digital Media
+                </span>
+
+                <div className="flex items-center gap-2">
+                  {activeGoalVideo.externalHighlightUrl && (
+                    <a
+                      href={activeGoalVideo.externalHighlightUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-500 text-white shadow-xs transition-all active:scale-95"
+                    >
+                      <span>Highlight YouTube</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveGoalVideo(null)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-all active:scale-95 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

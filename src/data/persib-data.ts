@@ -2511,6 +2511,7 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     time: 'Full Time (FT)',
     venue: 'Stadion Gelora Bandung Lautan Api (GBLA)',
     status: 'FINISHED',
+    videoHighlightUrl: 'https://www.youtube.com/results?search_query=highlight+persib+vs+bali+united+super+league',
     homeScore: 2,
     awayScore: 1,
     aggregateScore: 'PERSIB Bandung 2 - 1 Bali United FC (FT)',
@@ -2535,8 +2536,8 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     ],
     detailedEvents: [
       { minute: "66'", type: 'goal', team: 'away', player: 'Marko Dugandžić', detail: 'Sontekan rebound hasil tendangan bebas Teppei Yachida' },
-      { minute: "79'", type: 'goal', team: 'home', player: 'Mariano Peralta', assistBy: 'Luka Menalo', detail: 'Sepakan first-time mendatar menembus tiang dekat' },
-      { minute: "81'", type: 'goal', team: 'home', player: 'Luka Menalo', assistBy: 'Mariano Peralta', detail: 'Tembakan keras mendatar berbelok mengecoh kiper' },
+      { minute: "79'", type: 'goal', team: 'home', player: 'Mariano Peralta', assistBy: 'Luka Menalo', detail: 'Sepakan first-time mendatar menembus tiang dekat', videoUrl: '/Peralta.mp4' },
+      { minute: "81'", type: 'goal', team: 'home', player: 'Luka Menalo', assistBy: 'Mariano Peralta', detail: 'Tembakan keras mendatar berbelok mengecoh kiper', videoUrl: '/Menalo.mp4' },
       { minute: "86'", type: 'red_card', team: 'home', player: 'Mariano Peralta', detail: 'Kartu merah langsung dari wasit' },
       { minute: "90+6'", type: 'sub', team: 'home', player: 'Peluit Akhir Pertandingan (FT)', detail: 'PERSIB Bandung 2 - 1 Bali United' },
     ],
@@ -2618,6 +2619,7 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     time: 'Full Time (FT)',
     venue: 'Banten International Stadium (BIS)',
     status: 'FINISHED',
+    videoHighlightUrl: 'https://www.youtube.com/results?search_query=highlight+persita+vs+persib+29+november+2026',
     aggregateScore: 'Persita Tangerang 2 - 1 PERSIB Bandung (FT)',
     highlights: [
       'Menit 43\': GOOOL PERSIB! Beckham Putra membuka keunggulan lewat sontekan cepat di mulut gawang 0-1',
@@ -2635,7 +2637,7 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
       { minute: "90+5'", type: 'chance', text: 'Peluit panjang! Persita Tangerang 2 - 1 PERSIB Bandung (FT)' },
     ],
     detailedEvents: [
-      { minute: "43'", type: 'goal', team: 'away', player: 'Beckham Putra', assistBy: 'Marc Klok', detail: 'Sontekan Kaki Kanan Muka Gawang' },
+      { minute: "43'", type: 'goal', team: 'away', player: 'Beckham Putra', assistBy: 'Marc Klok', detail: 'Sontekan Kaki Kanan Muka Gawang', videoUrl: '/Beckam.mp4' },
       { minute: "45+2'", type: 'goal', team: 'home', player: 'Hokky Caraka', detail: 'Sontekan Tiang Jauh Injury Time' },
       { minute: "53'", type: 'goal', team: 'home', player: 'Hokky Caraka', detail: 'Penyelesaian Sepakan Kaki Kanan' },
       { minute: "68'", type: 'yellow_card', team: 'home', player: 'Javlon Guseynov', detail: 'Pelanggaran Keras Menahan Serangan Balik' },
@@ -2954,6 +2956,7 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     time: 'Full Time (FT)',
     venue: 'Stadion Gelora Bandung Lautan Api (GBLA)',
     status: 'FINISHED',
+    videoHighlightUrl: 'https://www.youtube.com/results?search_query=highlight+persib+vs+fc+seoul+acl+two',
     scorers: ["Mariano Peralta 6'", "Leonardo Ruiz 37'", "Luka Menalo 41'", "Beckham Putra 78'"],
     aggregateScore: 'PERSIB Bandung 3 - 1 FC Seoul (FT - Peralta 6\', Menalo 41\', Beckham 78\' | L. Ruiz 37\', KM: Moon Seon-min 70\')',
     highlights: [
@@ -2976,12 +2979,12 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
       { minute: "1'", type: 'chance', text: 'Kick-off Babak Pertama dimulai di Stadion Gelora Bandung Lautan Api (GBLA) pukul 19:15 WIB' },
     ],
     detailedEvents: [
-      { minute: "78'", type: 'goal', team: 'home', player: 'Beckham Putra', detail: 'Sepakan Keras Sudut Sempit Penutup Kemenangan' },
+      { minute: "78'", type: 'goal', team: 'home', player: 'Beckham Putra', detail: 'Sepakan Keras Sudut Sempit Penutup Kemenangan', videoUrl: '/Beckam.mp4' },
       { minute: "70'", type: 'red_card', team: 'away', player: 'Moon Seon-min', detail: 'Kartu Merah Langsung Pelanggaran Keras' },
       { minute: "60'", type: 'sub', team: 'away', player: 'Moon Seon-min (Masuk)', detail: 'Menggantikan Cho Young-wook (Sub Taktis FC Seoul)' },
-      { minute: "41'", type: 'goal', team: 'home', player: 'Luka Menalo', detail: 'Gol Rebound Kemelut di Depan Gawang Lawan' },
+      { minute: "41'", type: 'goal', team: 'home', player: 'Luka Menalo', detail: 'Gol Rebound Kemelut di Depan Gawang Lawan', videoUrl: '/Menalo.mp4' },
       { minute: "37'", type: 'goal', team: 'away', player: 'Leonardo Ruiz', detail: 'Gol Penyeimbang Sontekan Jarak Dekat' },
-      { minute: "6'", type: 'goal', team: 'home', player: 'Mariano Peralta', detail: 'Gol Cepat Pembuka (Assist Sandy Walsh)' },
+      { minute: "6'", type: 'goal', team: 'home', player: 'Mariano Peralta', detail: 'Gol Cepat Pembuka (Assist Sandy Walsh)', videoUrl: '/Peralta.mp4' },
       { minute: "1'", type: 'sub', team: 'home', player: 'Kick-off Babak Pertama', detail: 'Wasit Memulai Pertandingan Resmi Matchday 5 ACL Two' },
     ],
     statsSummary: {

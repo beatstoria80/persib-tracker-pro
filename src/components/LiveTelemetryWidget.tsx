@@ -550,7 +550,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                           isPro ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        Pekan 11 vs Persita (Jumat 29 Nov 19:00 WIB)
+                        Pekan 11 vs Persita (Jumat 29 Nov 15:30 WIB - FT 2-1)
                       </p>
                     </div>
 
