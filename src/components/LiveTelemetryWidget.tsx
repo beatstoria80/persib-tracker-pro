@@ -185,7 +185,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                   }`}
                 />
               </span>
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-blue-600 dark:text-cyan-400 truncate">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-blue-800 dark:text-cyan-300 truncate">
                 {tournLabel}
               </span>
               <span
@@ -215,7 +215,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                 }`}
               >
                 <RefreshCw
-                  className={`w-2.5 h-2.5 ${isGroqSyncing ? 'animate-spin text-cyan-400' : ''}`}
+                  className={`w-2.5 h-2.5 ${isGroqSyncing ? 'animate-spin' : ''} ${isPro ? 'text-cyan-300' : 'text-blue-900'}`}
                 />
                 <span>{isGroqSyncing ? 'Syncing...' : lastSyncedAt}</span>
               </button>
@@ -313,7 +313,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                 </span>
                 <span
                   className={`text-xs font-black uppercase tracking-wider ${
-                    isPro ? 'text-cyan-300' : 'text-blue-700'
+                    isPro ? 'text-cyan-300' : 'text-blue-900'
                   }`}
                 >
                   FEEDS
@@ -326,8 +326,10 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                   currentFeed.competition === 'ACL Two'
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
                     : currentFeed.competition === 'Super League'
-                    ? 'bg-blue-500/15 text-blue-600 dark:text-cyan-400 border-blue-500/30'
-                    : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                    ? isPro
+                      ? 'bg-blue-500/15 text-cyan-300 border-blue-500/30 font-black'
+                      : 'bg-blue-100 text-blue-950 border-blue-300 font-black'
+                    : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border-emerald-500/30 font-bold'
                 }`}
               >
                 {currentFeed.badge}
@@ -347,7 +349,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                     : 'bg-blue-100/80 text-blue-800 hover:bg-blue-200/80 border border-blue-200'
                 }`}
               >
-                <Shuffle className="w-3 h-3 text-cyan-400" />
+                <Shuffle className={`w-3 h-3 ${isPro ? 'text-cyan-300' : 'text-blue-900'}`} />
                 <span className="hidden xs:inline">Acak</span>
                 <span className="font-mono text-[9px] opacity-75">
                   ({safeFeedIndex + 1}/{displayFeeds.length})
@@ -431,14 +433,14 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10px] font-mono font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-amber-400" />
+                      <span className={`text-[10px] font-mono font-black uppercase tracking-wider flex items-center gap-1 ${isPro ? 'text-cyan-300' : 'text-blue-900'}`}>
+                        <Sparkles className={`w-3 h-3 ${isPro ? 'text-cyan-400' : 'text-blue-800'}`} />
                         {currentFeed.tag}
                       </span>
                       {currentFeed.source && (
-                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/20 text-cyan-300 border border-blue-400/30">
+                        <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${isPro ? 'bg-blue-900/50 text-cyan-200 border-blue-700/50' : 'bg-blue-100 text-blue-950 border-blue-300'}`}>
                           {currentFeed.source}
-                        </span>
+                          </span>
                       )}
                     </div>
                     <span
@@ -595,11 +597,11 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                      <span className="text-[9px] font-mono font-bold text-cyan-400 uppercase">
+                      <span className={`text-[9.5px] font-mono font-black uppercase tracking-tight ${isPro ? 'text-cyan-300' : 'text-blue-900'}`}>
                         {currentFeed.tag}
                       </span>
                       {currentFeed.source && (
-                        <span className="text-[8.5px] font-mono px-1 rounded bg-blue-500/20 text-cyan-300 border border-blue-400/20">
+                        <span className={`text-[9px] font-mono font-black px-1.5 py-0.2 rounded border ${isPro ? 'bg-blue-900/50 text-cyan-200 border-blue-700/50' : 'bg-blue-100 text-blue-950 border-blue-300'}`}>
                           {currentFeed.source}
                         </span>
                       )}
@@ -630,15 +632,15 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                     isPro ? 'border-slate-800/80 text-slate-400' : 'border-blue-100 text-slate-500'
                   }`}
                 >
-                  <span className="truncate flex items-center gap-1 font-bold text-cyan-500">
-                    <Award className="w-3 h-3 shrink-0" />
+                  <span className={`truncate flex items-center gap-1 font-black ${isPro ? 'text-cyan-300' : 'text-blue-900'}`}>
+                    <Award className={`w-3.5 h-3.5 shrink-0 ${isPro ? 'text-cyan-400' : 'text-blue-800'}`} />
                     <span className="truncate">{currentFeed.stats || currentFeed.tag}</span>
                   </span>
 
                   <button
                     type="button"
                     onClick={() => setIsMaximized(true)}
-                    className="shrink-0 text-blue-600 dark:text-cyan-400 font-extrabold hover:underline flex items-center gap-0.5"
+                    className={`shrink-0 font-black hover:underline flex items-center gap-0.5 ${isPro ? 'text-cyan-300' : 'text-blue-800'}`}
                   >
                     <span>Buka Penuh</span>
                     <Maximize2 className="w-2.5 h-2.5" />

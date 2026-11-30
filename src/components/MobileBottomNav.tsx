@@ -37,7 +37,7 @@ export function MobileBottomNav() {
     {
       id: 'ai-chat',
       label: 'Chat',
-      icon: <SoccerChatIcon className="w-4.5 h-4.5 text-cyan-400" />,
+      icon: <SoccerChatIcon className="w-4.5 h-4.5 text-blue-700 dark:text-cyan-300" />,
       badge: 'LIVE',
       route: '/chat',
     },
@@ -95,7 +95,9 @@ export function MobileBottomNav() {
                 <span
                   className={`text-[8px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
                     item.id === 'ai-chat'
-                      ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-400/30'
+                      ? isPro
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                        : 'bg-blue-100 text-blue-900 border border-blue-300 font-black'
                       : isPro
                       ? 'bg-slate-800 text-slate-300'
                       : 'bg-slate-100 text-slate-600'

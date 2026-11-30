@@ -60,7 +60,7 @@ export function InstallPwaPrompt() {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 truncate mt-0.5 font-medium flex items-center gap-1">
-              <Smartphone className="w-3 h-3 text-cyan-400 shrink-0" />
+              <Smartphone className="w-3 h-3 text-blue-600 dark:text-cyan-400 shrink-0" />
               <span>Akses 1-ketuk langsung dari layar utama HP</span>
             </p>
           </div>
