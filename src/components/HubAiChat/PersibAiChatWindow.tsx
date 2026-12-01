@@ -69,7 +69,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
       id: 'init-1',
       sender: 'ai',
       text:
-        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• 🏆 Hasil Pekan 10: PERSIB 2 - 1 Bali United (Comeback kilat Peralta 79\' & Menalo 81\' amankan 19 poin di papan atas!)\n• 📅 Jadwal Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB di Gelora Bung Tomo)\n• 📊 Klasemen: Posisi PERSIB di Super League (#4, 19 Poin) & Puncak Shopee Cup (#1, 6 Poin)\n• ⭐ ACL Two Asia: Rekor 100% Juara Grup E & Tiket 16 Besar Asia\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, dan Peralta.\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
+        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• ⭐ Laga Terdekat (ACL Two MD6): The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 2026, 17:00 WIB • RCTI / Vision+)\n• 📅 Super League Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Indosiar / Vidio)\n• 🌏 Shopee Cup MD3: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • RCTI / Vision+)\n• 📊 Klasemen: Super League (#4, 19 Poin), Juara Grup E ACL Two (15 Poin), & Puncak Grup B Shopee Cup (6 Poin)\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, Beckham Putra, dan Peralta.\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
       timestamp: 'Baru saja',
       category: 'general',
       actionableTips: [

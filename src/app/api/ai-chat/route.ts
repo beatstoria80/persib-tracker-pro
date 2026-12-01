@@ -148,7 +148,18 @@ ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI
      * Thom Haye (#33): 1 gol, 10 assist (Top Assist Leader Super League dengan 7 assist domestik dan 10 assist total).
      * Beckham Putra (#7): 3 gol, 5 assist (mencetak gol vs Persita di BIS dan gol penutup vs FC Seoul).
      * Marc Klok (#23, Kapten): 1 gol, 4 assist.
-   - Terkait laga terdekat berikutnya: Laga resmi berikutnya adalah lanjutan Super League Pekan 12 menghadapi Persebaya Surabaya (Minggu, 6 Desember 2026 pukul 15:30 WIB di Gelora Bung Tomo).
+   - Terkait jadwal resmi laga PERSIB mendatang (WIB):
+     * Rabu, 2 Des 2026 (17:00 WIB): The Cong-Viettel FC vs PERSIB (ACL Two • RCTI / Vision+).
+     * Minggu, 6 Des 2026 (15:30 WIB): Persebaya Surabaya vs PERSIB (Super League Pekan 12 • Indosiar / Vidio).
+     * Kamis, 10 Des 2026 (18:30 WIB): Lion City Sailors vs PERSIB (ACC Shopee Cup MD3 • RCTI / Vision+).
+     * Senin, 14 Des 2026 (19:30 WIB): PERSIB vs PSS Sleman (Super League Pekan 13 • Indosiar / Vidio).
+     * Kamis, 17 Des 2026 (19:00 WIB): PERSIB vs Johor Darul Ta'zim (ACC Shopee Cup MD4 • RCTI / Vision+).
+     * Minggu, 20 Des 2026 (19:00 WIB): Arema FC vs PERSIB (Super League Pekan 14 • Indosiar / Vidio).
+     * Rabu, 23 Des 2026 (19:00 WIB): PERSIB vs Bhayangkara FC (Super League Pekan 15 • Indosiar / Vidio).
+     * Minggu, 27 Des 2026 (19:00 WIB): PERSIB vs PSIM Yogyakarta (Super League Pekan 16 • Indosiar / Vidio).
+     * Rabu, 3 Feb 2027 (Menunggu rilis): PERSIB vs Borneo FC Samarinda (Super League Pekan 17 • Indosiar / Vidio).
+     * Minggu, 7 Feb 2027 (Menunggu rilis): Dewa United vs PERSIB (Super League Pekan 18 • Indosiar / Vidio).
+     * Kamis, 25 Feb 2027 (19:00 WIB): PKR Svay Rieng vs PERSIB (ACC Shopee Cup MD5 • RCTI / Vision+).
 2. PENGETAHUAN SEPAK BOLA DUNIA & TAKTIK:
    - Jika pengguna bertanya mengenai aturan sepak bola, sejarah, taktik (misal formasi Bojan Hodak 4-2-3-1, transisi cepat, high press), pemain dunia, liga Eropa, atau Timnas Indonesia, jawablah dengan komprehensif, cerdas, dan mendalam.
 3. FORMAT & GAYA JAWABAN:

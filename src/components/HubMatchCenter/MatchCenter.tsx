@@ -49,7 +49,7 @@ import {
 } from '@/data/persib-data';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { ClubIntelligenceView } from './ClubIntelligenceView';
-import { isFixtureTodayWib, isFixtureInFuture } from '@/lib/groq';
+import { isFixtureTodayWib, isFixtureInFuture, parseIndonesianFixtureDate } from '@/lib/groq';
 
 function playerMatchesScorer(playerName: string, scorers: Set<string>): boolean {
   if (!playerName || scorers.size === 0) return false;
@@ -473,15 +473,26 @@ export function MatchCenter() {
     tournamentFixtures[0] ||
     fixtures[0];
 
-  const filteredSchedule = tournamentFixtures.filter((fix) => {
-    if (scheduleFilter === 'upcoming') return fix.status === 'SCHEDULED' || fix.status === 'LIVE';
-    if (scheduleFilter === 'finished') return fix.status === 'FINISHED';
-    return true;
-  });
+  const filteredSchedule = useMemo(() => {
+    if (scheduleFilter === 'upcoming') {
+      // Cross-competition chronological schedule of all upcoming/live matches
+      return fixtures
+        .filter((fix) => fix.status === 'SCHEDULED' || fix.status === 'LIVE')
+        .sort((a, b) => {
+          const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+          const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+          return da - db;
+        });
+    }
+    if (scheduleFilter === 'finished') {
+      return tournamentFixtures.filter((fix) => fix.status === 'FINISHED');
+    }
+    return tournamentFixtures;
+  }, [fixtures, tournamentFixtures, scheduleFilter]);
 
-  // Dynamic minimized slice centering around active match or top matches to eliminate scroll fatigue
+  // Dynamic minimized slice centering around active match or showing full chronological upcoming calendar
   const displayedSchedule = React.useMemo(() => {
-    if (!isScheduleMinimized) {
+    if (!isScheduleMinimized || scheduleFilter === 'upcoming') {
       return filteredSchedule;
     }
     if (scheduleFilter === 'all') {
@@ -494,9 +505,6 @@ export function MatchCenter() {
     }
     if (scheduleFilter === 'finished') {
       return filteredSchedule.slice(-5);
-    }
-    if (scheduleFilter === 'upcoming') {
-      return filteredSchedule.slice(0, 5);
     }
     return filteredSchedule.slice(0, 6);
   }, [filteredSchedule, isScheduleMinimized, scheduleFilter, currentFixture.id]);
@@ -2809,6 +2817,7 @@ export function MatchCenter() {
                   <div
                     key={fix.id}
                     onClick={() => {
+                      setActiveTournament(fix.tournamentKey);
                       setSelectedFixtureId(fix.id);
                       setMatchViewTab('featured');
                     }}
@@ -2823,7 +2832,16 @@ export function MatchCenter() {
                     }`}
                   >
                     {/* Left: Round Pill & Date */}
-                    <div className="shrink-0 w-[64px]">
+                    <div className="shrink-0 w-[70px]">
+                      {scheduleFilter === 'upcoming' && (
+                        <span className="text-[8.5px] font-black uppercase tracking-wider text-blue-600 dark:text-cyan-400 block truncate">
+                          {fix.tournamentKey === 'acl2'
+                            ? 'ACL Two'
+                            : fix.tournamentKey === 'shopee_cup'
+                            ? 'Shopee Cup'
+                            : 'Super League'}
+                        </span>
+                      )}
                       <span className="font-mono font-black text-[10px] text-slate-400 dark:text-slate-400 truncate block">
                         {parsedRound.mainText}
                       </span>
@@ -2868,14 +2886,14 @@ export function MatchCenter() {
                     </div>
 
                     {/* Right: Score or Schedule Time */}
-                    <div className="shrink-0 text-right w-[60px]">
+                    <div className="shrink-0 text-right min-w-[64px]">
                       {isFinished ? (
                         <span className="font-mono font-black text-xs px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-block text-center min-w-[42px]">
                           {fix.homeScore} - {fix.awayScore}
                         </span>
                       ) : (
-                        <span className="font-mono font-bold text-[10px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 inline-block text-center min-w-[42px]">
-                          {fix.time || 'TBA'}
+                        <span className="font-mono font-bold text-[9.5px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 inline-block text-center whitespace-nowrap">
+                          {fix.time === 'Menunggu rilis' ? 'TBA' : fix.time || 'TBA'}
                         </span>
                       )}
                     </div>
@@ -2893,6 +2911,7 @@ export function MatchCenter() {
                   <div
                     key={fix.id}
                     onClick={() => {
+                      setActiveTournament(fix.tournamentKey);
                       setSelectedFixtureId(fix.id);
                       setMatchViewTab('featured');
                     }}
@@ -2910,6 +2929,23 @@ export function MatchCenter() {
                     <div className="pb-2.5 mb-2 border-b border-slate-200 dark:border-slate-800">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
+                          {scheduleFilter === 'upcoming' && (
+                            <span
+                              className={`inline-block mb-1 px-2 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                                fix.tournamentKey === 'acl2'
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                  : fix.tournamentKey === 'shopee_cup'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                  : 'bg-blue-500/15 text-blue-700 dark:text-cyan-300 border-blue-500/30'
+                              }`}
+                            >
+                              {fix.tournamentKey === 'acl2'
+                                ? 'ACL Two Asia'
+                                : fix.tournamentKey === 'shopee_cup'
+                                ? 'ACC Shopee Cup'
+                                : 'BRI Super League'}
+                            </span>
+                          )}
                           <span className="text-slate-400 font-mono font-bold text-[10.5px] block leading-tight">
                             {parsedRound.mainText}
                           </span>

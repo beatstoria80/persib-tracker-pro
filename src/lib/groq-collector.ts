@@ -1208,12 +1208,22 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
   const todayMatch = dynamicFixtures.find(
     (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
   );
-  const allFinished = dynamicFixtures.filter((f) => f.status === 'FINISHED');
+  const allFinished = dynamicFixtures
+    .filter((f) => f.status === 'FINISHED')
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
+      return da - db;
+    });
   const latestFinished =
     allFinished.length > 0 ? allFinished[allFinished.length - 1] : dynamicFixtures[0];
-  const allUpcoming = dynamicFixtures.filter(
-    (f) => f.status === 'SCHEDULED' && !isFixtureTodayWib(f.date, now)
-  );
+  const allUpcoming = dynamicFixtures
+    .filter((f) => f.status === 'SCHEDULED' && !isFixtureTodayWib(f.date, now))
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
   const upcomingMatch = allUpcoming[0] || dynamicFixtures[dynamicFixtures.length - 1];
 
   const currentHeroMatch =
@@ -1235,10 +1245,10 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
       currentHeroMatch.time
     }. Skor: ${currentHeroMatch.homeScore ?? 0} - ${
       currentHeroMatch.awayScore ?? 0
-    }. 🇮🇩 [SUPER LEAGUE] Pekan 11 vs Persita (29 Nov). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
+    }. 🇮🇩 [SUPER LEAGUE] Peringkat 4 (19 Poin). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
   } else {
-    currentStageName = `⭐ Juara Grup E 15 Poin & Puncak Tiga Kompetisi: PERSIB Bandung 2026/2027`;
-    dynamicBulletin = `⭐ [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna mengunci tiket 16 Besar Asia! 🇮🇩 [BRI SUPER LEAGUE] Pasca laga Pekan 11 kontra Persita, PERSIB mengantongi 19 poin (#4) dan langsung bersiap untuk Super Big Match Klasik Pekan 12 menantang Persebaya Surabaya (Minggu, 6 Des 15:30 WIB di Gelora Bung Tomo). 🌏 [SHOPEE CUP ASEAN] Puncak klasemen Grup B dengan rekor 100% menang dan selisih gol +8!`;
+    currentStageName = `⭐ Jadwal Laga Terdekat: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date})`;
+    dynamicBulletin = `⭐ [LAGA BERIKUTNYA] ${upcomingMatch.tournament}: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date} • ${upcomingMatch.time}). 🏆 [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna lolos 16 Besar! 🇮🇩 [BRI SUPER LEAGUE] Peringkat 4 (19 Poin), bersiap hadapi Persebaya (Minggu, 6 Des 15:30 WIB). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
   }
 
   const heroEvents =

@@ -120,7 +120,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const [isGroqSyncing, setIsGroqSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('Live Synced');
   const [groqBulletin, setGroqBulletin] = useState<string>(
-    '⭐ [ACL TWO GRUP E] Kemenangan Bersejarah! PERSIB Bandung 3 - 1 FC Seoul (Full Time di GBLA). Gol Mariano Peralta (6\'), Luka Menalo (41\'), dan Beckham Putra (78\') membawa Maung Bandung sapu bersih 5 laga dengan 15 poin sempurna resmi mengunci status Juara Grup E & tiket 16 Besar Asia! 🇮🇩 [BRI SUPER LEAGUE] Pekan 11: Persita Tangerang vs PERSIB Bandung (Minggu, 29 Nov 19:00 WIB di Indomilk Arena) pasca mengantongi 19 poin di peringkat 4 klasemen papan atas. 🌏 [SHOPEE CUP ASEAN] Puncak klasemen Grup B dengan surplus fantastis +8 gol dari 2 kemenangan beruntun bersiap melawat ke markas Lion City Sailors Singapura!'
+    '⭐ [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna lolos 16 Besar Asia! Jadwal MD6: The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 17:00 WIB • RCTI / Vision+). 🇮🇩 [BRI SUPER LEAGUE] Peringkat 4 (19 Poin). Jadwal Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 15:30 WIB • Indosiar / Vidio). 🌏 [SHOPEE CUP ASEAN] Puncak Grup B (6 Poin, SG +8), bersiap tandang ke Lion City Sailors (Kamis, 10 Des 18:30 WIB • RCTI / Vision+).'
   );
   const [multiCompetitionFeeds, setMultiCompetitionFeeds] = useState<FeedNewsItem[]>(() => {
     if (typeof window !== 'undefined') {

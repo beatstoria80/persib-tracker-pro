@@ -528,7 +528,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                           isPro ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        Juara Grup E & Lolos Babak 16 Besar (vs FC Seoul 3-1)
+                        Lolos 16 Besar • MD6 vs The Cong-Viettel (Rabu 2 Des 17:00 WIB)
                       </p>
                     </div>
 
@@ -550,7 +550,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                           isPro ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        Pekan 11 vs Persita (Jumat 29 Nov 15:30 WIB - FT 2-1)
+                        Pekan 12 vs Persebaya (Minggu 6 Des 15:30 WIB)
                       </p>
                     </div>
 
@@ -572,7 +572,7 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                           isPro ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        Surplus +8 Gol (9-1), persiapan vs Lion City Sailors
+                        Next MD3 vs Lion City Sailors (Kamis 10 Des 18:30 WIB)
                       </p>
                     </div>
                   </div>
