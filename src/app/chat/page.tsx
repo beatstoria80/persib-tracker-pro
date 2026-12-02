@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SoccerChatIcon } from '@/components/icons/SoccerChatIcon';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
+import { markSplashSkippedForNavigation } from '@/components/VideoLoadingSplash';
 import {
   PersibAiChatMessage,
   PERSIB_QUICK_PROMPTS,
@@ -152,7 +153,10 @@ export default function ChatDedicatedPage() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => router.push('/')}
+              onClick={() => {
+                markSplashSkippedForNavigation();
+                router.push('/');
+              }}
               className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white active:scale-90 transition-all"
               aria-label="Kembali ke Dashboard"
             >

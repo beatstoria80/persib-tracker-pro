@@ -4,6 +4,7 @@ import React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useClubTracker, ActiveHub } from '@/context/ClubTrackerContext';
 import { Trophy, Users, Building2, MessageSquare } from 'lucide-react';
+import { markSplashSkippedForNavigation } from '@/components/VideoLoadingSplash';
 
 export function MobileBottomNav() {
   const router = useRouter();
@@ -62,6 +63,7 @@ export function MobileBottomNav() {
               type="button"
               key={item.id}
               onClick={() => {
+                markSplashSkippedForNavigation();
                 if (item.id === 'ai-chat') {
                   setActiveHub('ai-chat');
                   if (pathname !== '/chat') {

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import Image from 'next/image';
 import { SoccerChatIcon } from '@/components/icons/SoccerChatIcon';
+import { markSplashSkippedForNavigation } from '@/components/VideoLoadingSplash';
 import {
   PersibAiChatMessage,
   PERSIB_QUICK_PROMPTS,
@@ -176,6 +177,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
     if (onClose) {
       onClose();
     } else if (isStandalonePage) {
+      markSplashSkippedForNavigation();
       router.push('/');
     } else {
       setActiveHub('match-center');

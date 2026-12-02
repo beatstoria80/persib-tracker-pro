@@ -10,6 +10,19 @@ interface VideoLoadingSplashProps {
 
 export const SPLASH_SESSION_KEY = 'persib_nav_from_player';
 
+let hasPlayedSplashInSpaSession = false;
+
+export function markSplashSkippedForNavigation() {
+  hasPlayedSplashInSpaSession = true;
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem(SPLASH_SESSION_KEY, 'true');
+    } catch {
+      // Graceful fallback for sandboxed storage environments
+    }
+  }
+}
+
 const emptySubscribe = () => () => {};
 const getClientMounted = () => true;
 const getServerMounted = () => false;
@@ -17,6 +30,7 @@ const getServerMounted = () => false;
 export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
   const isMounted = useSyncExternalStore(emptySubscribe, getClientMounted, getServerMounted);
   const [alreadyShown] = useState<boolean>(() => {
+    if (hasPlayedSplashInSpaSession) return true;
     if (typeof window === 'undefined') return false;
     try {
       return sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true';
@@ -35,9 +49,10 @@ export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
-  // Session storage cleanup & immediate finish callback when returning from player page
+  // Session storage cleanup & immediate finish callback when returning from another in-app page
   useEffect(() => {
     if (!alreadyShown) return;
+    hasPlayedSplashInSpaSession = true;
     try {
       sessionStorage.removeItem(SPLASH_SESSION_KEY);
     } catch {
@@ -50,6 +65,7 @@ export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
 
   const handleDismiss = useCallback(() => {
     if (isFading) return;
+    hasPlayedSplashInSpaSession = true;
     setIsFading(true);
     if (onFinishRef.current) onFinishRef.current();
     setTimeout(() => {
