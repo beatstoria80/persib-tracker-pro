@@ -8,8 +8,9 @@ import { InstallPwaPrompt } from '@/components/InstallPwaPrompt';
 import { MatchCenter } from '@/components/HubMatchCenter/MatchCenter';
 import { RosterDeepDive } from '@/components/HubRoster/RosterDeepDive';
 import { CorporateTransparency } from '@/components/HubCorporate/CorporateTransparency';
-import { VideoLoadingSplash, SPLASH_SESSION_KEY } from '@/components/VideoLoadingSplash';
+import { VideoLoadingSplash } from '@/components/VideoLoadingSplash';
 import { PwaInstallModal } from '@/components/PwaInstallModal';
+import { VideoGoalPopupModal } from '@/components/VideoGoalPopupModal';
 import { LiveTelemetryWidget } from '@/components/LiveTelemetryWidget';
 import { SponsorshipFooter } from '@/components/SponsorshipFooter';
 import { Smartphone, CheckCircle2 } from 'lucide-react';
@@ -118,6 +119,9 @@ export default function HomePage() {
 
     {/* Dedicated Multi-Platform PWA Installation Modal */}
     <PwaInstallModal />
+
+    {/* REFACTOR: Global System-Configured Video Goal & Highlight Pop-up Window */}
+    <VideoGoalPopupModal />
     </>
   );
 }

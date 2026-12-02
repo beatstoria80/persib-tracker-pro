@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { ArrowRight } from 'lucide-react';
 
@@ -10,10 +10,21 @@ interface VideoLoadingSplashProps {
 
 export const SPLASH_SESSION_KEY = 'persib_nav_from_player';
 
+const emptySubscribe = () => () => {};
+const getClientMounted = () => true;
+const getServerMounted = () => false;
+
 export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
-  const [isMounted, setIsMounted] = useState<boolean>(false);
-  const [alreadyShown, setAlreadyShown] = useState<boolean>(false);
-  const [isVisible, setIsVisible] = useState<boolean>(true);
+  const isMounted = useSyncExternalStore(emptySubscribe, getClientMounted, getServerMounted);
+  const [alreadyShown] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isVisible, setIsVisible] = useState<boolean>(() => !alreadyShown);
   const [isFading, setIsFading] = useState<boolean>(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState<boolean>(false);
   const [progressPercent, setProgressPercent] = useState<number>(0);
@@ -24,23 +35,18 @@ export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
-  // Session storage check to skip splash when returning from player page
+  // Session storage cleanup & immediate finish callback when returning from player page
   useEffect(() => {
-    setIsMounted(true);
+    if (!alreadyShown) return;
     try {
-      const isFromPlayer = sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true';
-      if (isFromPlayer) {
-        sessionStorage.removeItem(SPLASH_SESSION_KEY);
-        setAlreadyShown(true);
-        setIsVisible(false);
-        if (onFinishRef.current) {
-          onFinishRef.current();
-        }
-      }
+      sessionStorage.removeItem(SPLASH_SESSION_KEY);
     } catch {
       // Graceful fallback for sandboxed storage environments
     }
-  }, []);
+    if (onFinishRef.current) {
+      onFinishRef.current();
+    }
+  }, [alreadyShown]);
 
   const handleDismiss = useCallback(() => {
     if (isFading) return;

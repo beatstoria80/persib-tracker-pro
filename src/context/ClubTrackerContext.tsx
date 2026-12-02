@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useSyncExternalStore } from 'react';
 import {
   Player,
   GroupTeam,
@@ -11,6 +11,8 @@ import {
   FinancialSummary,
   FeedNewsItem,
   TopScorerEntry,
+  VideoPopupConfig,
+  ActiveGoalVideoState,
 } from '@/types/club';
 import {
   OFFICIAL_SQUAD_2026_2027,
@@ -28,6 +30,103 @@ import { computeDynamicPlayerStats } from '@/lib/groq-collector';
 export type AppThemeState = 'minimal' | 'pro';
 export type ActiveHub = 'match-center' | 'roster' | 'transparency' | 'ai-chat';
 export type MatchDisplayMode = 'official_result' | 'upcoming_schedule' | 'tactical_simulation';
+
+// REFACTOR: System-level Pop-up Window Configuration store (hydration-safe via useSyncExternalStore)
+const VIDEO_POPUP_CONFIG_KEY = 'persib_video_popup_config_v1';
+
+export const DEFAULT_VIDEO_POPUP_CONFIG: VideoPopupConfig = {
+  openMode: 'popup',
+  windowSize: 'standard',
+  position: 'center',
+  autoplay: true,
+  mutedOnOpen: false,
+  backdropBlur: true,
+  closeOnBackdrop: true,
+  closeOnEsc: true,
+  defaultSource: 'auto',
+};
+
+const VALID_SIZES = new Set(['compact', 'standard', 'cinema']);
+const VALID_POSITIONS = new Set(['center', 'bottom', 'pip']);
+const VALID_SOURCES = new Set(['auto', 'youtube', 'mp4']);
+
+function sanitizeVideoPopupConfig(raw: unknown): VideoPopupConfig {
+  if (!raw || typeof raw !== 'object') return DEFAULT_VIDEO_POPUP_CONFIG;
+  const obj = raw as Record<string, unknown>;
+  return {
+    openMode: 'popup',
+    windowSize: VALID_SIZES.has(String(obj.windowSize)) ? (obj.windowSize as VideoPopupConfig['windowSize']) : DEFAULT_VIDEO_POPUP_CONFIG.windowSize,
+    position: VALID_POSITIONS.has(String(obj.position)) ? (obj.position as VideoPopupConfig['position']) : DEFAULT_VIDEO_POPUP_CONFIG.position,
+    autoplay: typeof obj.autoplay === 'boolean' ? obj.autoplay : DEFAULT_VIDEO_POPUP_CONFIG.autoplay,
+    mutedOnOpen: typeof obj.mutedOnOpen === 'boolean' ? obj.mutedOnOpen : DEFAULT_VIDEO_POPUP_CONFIG.mutedOnOpen,
+    backdropBlur: typeof obj.backdropBlur === 'boolean' ? obj.backdropBlur : DEFAULT_VIDEO_POPUP_CONFIG.backdropBlur,
+    closeOnBackdrop: typeof obj.closeOnBackdrop === 'boolean' ? obj.closeOnBackdrop : DEFAULT_VIDEO_POPUP_CONFIG.closeOnBackdrop,
+    closeOnEsc: typeof obj.closeOnEsc === 'boolean' ? obj.closeOnEsc : DEFAULT_VIDEO_POPUP_CONFIG.closeOnEsc,
+    defaultSource: VALID_SOURCES.has(String(obj.defaultSource)) ? (obj.defaultSource as VideoPopupConfig['defaultSource']) : DEFAULT_VIDEO_POPUP_CONFIG.defaultSource,
+  };
+}
+
+let cachedRawVideoConfig: string | null = null;
+let cachedParsedVideoConfig: VideoPopupConfig = DEFAULT_VIDEO_POPUP_CONFIG;
+const videoConfigListeners = new Set<() => void>();
+
+function notifyVideoConfigListeners() {
+  videoConfigListeners.forEach((listener) => listener());
+}
+
+function subscribeVideoPopupConfig(listener: () => void): () => void {
+  videoConfigListeners.add(listener);
+  if (typeof window === 'undefined') {
+    return () => {
+      videoConfigListeners.delete(listener);
+    };
+  }
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === VIDEO_POPUP_CONFIG_KEY) {
+      cachedRawVideoConfig = null;
+      listener();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    videoConfigListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function getVideoPopupConfigSnapshot(): VideoPopupConfig {
+  if (typeof window === 'undefined') return DEFAULT_VIDEO_POPUP_CONFIG;
+  try {
+    const raw = localStorage.getItem(VIDEO_POPUP_CONFIG_KEY);
+    if (raw === cachedRawVideoConfig) {
+      return cachedParsedVideoConfig;
+    }
+    cachedRawVideoConfig = raw;
+    cachedParsedVideoConfig = raw ? sanitizeVideoPopupConfig(JSON.parse(raw)) : DEFAULT_VIDEO_POPUP_CONFIG;
+    return cachedParsedVideoConfig;
+  } catch {
+    return DEFAULT_VIDEO_POPUP_CONFIG;
+  }
+}
+
+function getVideoPopupConfigServerSnapshot(): VideoPopupConfig {
+  return DEFAULT_VIDEO_POPUP_CONFIG;
+}
+
+function writeVideoPopupConfig(next: VideoPopupConfig) {
+  const sanitized = sanitizeVideoPopupConfig(next);
+  try {
+    const serialized = JSON.stringify(sanitized);
+    cachedRawVideoConfig = serialized;
+    cachedParsedVideoConfig = sanitized;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(VIDEO_POPUP_CONFIG_KEY, serialized);
+    }
+  } catch {
+    cachedParsedVideoConfig = sanitized;
+  }
+  notifyVideoConfigListeners();
+}
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -79,6 +178,14 @@ interface ClubTrackerContextType {
   setIsPwaInstallModalOpen: (open: boolean) => void;
   triggerPwaInstall: () => Promise<void>;
   deferredPrompt: BeforeInstallPromptEvent | null;
+  // REFACTOR: Global Video Goal Pop-up state & System Pop-up Window Configuration
+  videoPopupConfig: VideoPopupConfig;
+  updateVideoPopupConfig: (partial: Partial<Omit<VideoPopupConfig, 'openMode'>>) => void;
+  resetVideoPopupConfig: () => void;
+  activeGoalVideo: ActiveGoalVideoState | null;
+  setActiveGoalVideo: React.Dispatch<React.SetStateAction<ActiveGoalVideoState | null>>;
+  isVideoPopupSettingsOpen: boolean;
+  setIsVideoPopupSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 const ClubTrackerContext = createContext<ClubTrackerContextType | undefined>(undefined);
@@ -115,6 +222,31 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true
     );
   });
+
+  // REFACTOR: Global Video Goal Pop-up state & System Pop-up Window Configuration
+  const [activeGoalVideo, setActiveGoalVideo] = useState<ActiveGoalVideoState | null>(null);
+  const [isVideoPopupSettingsOpen, setIsVideoPopupSettingsOpen] = useState<boolean>(false);
+  const videoPopupConfig = useSyncExternalStore(
+    subscribeVideoPopupConfig,
+    getVideoPopupConfigSnapshot,
+    getVideoPopupConfigServerSnapshot
+  );
+
+  const updateVideoPopupConfig = useCallback(
+    (partial: Partial<Omit<VideoPopupConfig, 'openMode'>>) => {
+      const current = getVideoPopupConfigSnapshot();
+      writeVideoPopupConfig({
+        ...current,
+        ...partial,
+        openMode: 'popup',
+      });
+    },
+    []
+  );
+
+  const resetVideoPopupConfig = useCallback(() => {
+    writeVideoPopupConfig(DEFAULT_VIDEO_POPUP_CONFIG);
+  }, []);
 
   // Autonomous Backend Groq AI Data Feeder State (Backend supplier, NOT chatbot)
   const [isGroqSyncing, setIsGroqSyncing] = useState<boolean>(false);
@@ -559,6 +691,13 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
         setIsPwaInstallModalOpen,
         triggerPwaInstall,
         deferredPrompt,
+        videoPopupConfig,
+        updateVideoPopupConfig,
+        resetVideoPopupConfig,
+        activeGoalVideo,
+        setActiveGoalVideo,
+        isVideoPopupSettingsOpen,
+        setIsVideoPopupSettingsOpen,
       }}
     >
       <div
