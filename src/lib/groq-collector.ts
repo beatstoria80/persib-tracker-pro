@@ -258,6 +258,251 @@ interface LiveInferenceCache {
 let cachedLiveInference: LiveInferenceCache | null = null;
 const LIVE_CACHE_TTL_MS = 8000;
 
+// Quota-safe SerpApi Google Sports Live Cache
+interface SerpApiTeamEntry {
+  name?: string;
+  score?: string | number;
+}
+
+interface SerpApiStandingRow {
+  pos?: string | number;
+  t?: string | number;
+  m?: string | number;
+  s?: string | number;
+  k?: string | number;
+  sg?: string | number;
+  poin?: string | number;
+  team?: { name?: string };
+}
+
+interface SerpApiSportsResponse {
+  sports_results?: {
+    game_spotlight?: {
+      league?: string;
+      stadium?: string;
+      stage?: string;
+      date?: string;
+      time?: string;
+      status?: string;
+      live?: boolean;
+      teams?: SerpApiTeamEntry[];
+    };
+    league?: {
+      name?: string;
+      standings?: SerpApiStandingRow[];
+    };
+  };
+}
+
+interface SerpApiLiga1Row {
+  name: string;
+  rank: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gd: number;
+  points: number;
+}
+
+interface SerpApiLiveSnapshot {
+  matchId: string;
+  timestamp: number;
+  matchedSpotlight: boolean;
+  status: MatchFixture['status'];
+  homeScore?: number;
+  awayScore?: number;
+  liveMinute?: string;
+  stadium?: string;
+  liga1Rows?: SerpApiLiga1Row[];
+}
+
+let cachedSerpApiSnapshot: SerpApiLiveSnapshot | null = null;
+const SERPAPI_LIVE_TTL_MS = 120_000; // 2 minutes during live window (protects 250/mo free tier)
+const SERPAPI_IDLE_TTL_MS = 21_600_000; // 6 hours outside live window or after FT
+
+function normalizeClubName(name: string): string {
+  return name
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\bfc\b/gi, '')
+    .toLowerCase()
+    .trim();
+}
+
+function teamMatchesFixtureName(serpTeamName: string, fixtureTeamName: string): boolean {
+  const a = normalizeClubName(serpTeamName);
+  const b = normalizeClubName(fixtureTeamName);
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const wordsA = a.split(/\s+/).filter((w) => w.length > 2);
+  const wordsB = b.split(/\s+/).filter((w) => w.length > 2);
+  return wordsA.some((wa) => wordsB.some((wb) => wa === wb || wa.includes(wb) || wb.includes(wa)));
+}
+
+export async function fetchSerpApiLiveSports(
+  heroMatch: MatchFixture,
+  nowDate: Date
+): Promise<SerpApiLiveSnapshot | null> {
+  const serpApiKey = process.env.SERPAPI_KEY;
+  if (
+    !serpApiKey ||
+    serpApiKey.length < 16 ||
+    serpApiKey.includes('your_') ||
+    serpApiKey.includes('placeholder')
+  ) {
+    return null;
+  }
+
+  const parsedKickoff = parseIndonesianFixtureDate(heroMatch.date, heroMatch.time);
+  const diffMinutes = parsedKickoff
+    ? Math.floor((nowDate.getTime() - parsedKickoff.getTime()) / 60000)
+    : 0;
+  const isToday = isFixtureTodayWib(heroMatch.date, nowDate);
+  const isActiveMatchWindow =
+    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -10 && diffMinutes <= 155);
+
+  if (cachedSerpApiSnapshot && cachedSerpApiSnapshot.matchId === heroMatch.id) {
+    const ttl =
+      cachedSerpApiSnapshot.status === 'FINISHED' || !isActiveMatchWindow
+        ? SERPAPI_IDLE_TTL_MS
+        : SERPAPI_LIVE_TTL_MS;
+    if (Date.now() - cachedSerpApiSnapshot.timestamp < ttl) {
+      return cachedSerpApiSnapshot;
+    }
+  }
+
+  const query =
+    heroMatch.tournamentKey === 'acl2'
+      ? 'acl two persib'
+      : heroMatch.tournamentKey === 'shopee_cup'
+      ? 'shopee cup persib'
+      : 'liga 1 persib';
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const url = `https://serpapi.com/search.json?engine=google&q=${encodeURIComponent(
+      query
+    )}&gl=id&hl=id&api_key=${encodeURIComponent(serpApiKey)}`;
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!res.ok) return cachedSerpApiSnapshot;
+    const json = (await res.json()) as SerpApiSportsResponse;
+    const sports = json?.sports_results;
+    if (!sports) return cachedSerpApiSnapshot;
+
+    const liga1Rows: SerpApiLiga1Row[] = [];
+    if (
+      sports.league?.name?.toLowerCase().includes('liga 1') &&
+      Array.isArray(sports.league.standings)
+    ) {
+      for (const row of sports.league.standings) {
+        const teamName = row.team?.name?.trim();
+        const rank = Number(row.pos);
+        const played = Number(row.t);
+        const won = Number(row.m);
+        const drawn = Number(row.s);
+        const lost = Number(row.k);
+        const gd = Number(row.sg);
+        const points = Number(row.poin);
+        if (
+          teamName &&
+          !Number.isNaN(rank) &&
+          !Number.isNaN(played) &&
+          !Number.isNaN(points)
+        ) {
+          liga1Rows.push({
+            name: teamName,
+            rank,
+            played,
+            won: Number.isNaN(won) ? 0 : won,
+            drawn: Number.isNaN(drawn) ? 0 : drawn,
+            lost: Number.isNaN(lost) ? 0 : lost,
+            gd: Number.isNaN(gd) ? 0 : gd,
+            points,
+          });
+        }
+      }
+    }
+
+    const spotlight = sports.game_spotlight;
+    const teams = Array.isArray(spotlight?.teams) ? spotlight.teams : [];
+    const matchedHome = teams.find((t) =>
+      t.name ? teamMatchesFixtureName(t.name, heroMatch.homeTeam) : false
+    );
+    const matchedAway = teams.find((t) =>
+      t.name ? teamMatchesFixtureName(t.name, heroMatch.awayTeam) : false
+    );
+    const matchedSpotlight = Boolean(matchedHome && matchedAway);
+
+    const parseScoreVal = (val: string | number | undefined): number | undefined => {
+      if (val === undefined || val === null) return undefined;
+      const str = String(val).trim();
+      if (!str) return undefined;
+      const num = Number(str);
+      return Number.isNaN(num) ? undefined : num;
+    };
+
+    const homeScore = matchedHome ? parseScoreVal(matchedHome.score) : undefined;
+    const awayScore = matchedAway ? parseScoreVal(matchedAway.score) : undefined;
+    const hasScores = typeof homeScore === 'number' && typeof awayScore === 'number';
+
+    const statusRaw = [spotlight?.status, spotlight?.time, spotlight?.date, spotlight?.stage]
+      .filter(Boolean)
+      .join(' ');
+    const isLiveSignal =
+      spotlight?.live === true ||
+      /\b(live|sedang berlangsung|babak\s*[12]|ht|half\s*time|jeda)\b/i.test(statusRaw) ||
+      /\b\d{1,2}(?:\+\d{1,2})?'/.test(statusRaw);
+    const isFinishedSignal =
+      /\b(ft|full[\s-]?time|final|selesai|berakhir)\b/i.test(statusRaw) ||
+      (hasScores && diffMinutes >= 95 && !isLiveSignal);
+
+    let status: MatchFixture['status'] = heroMatch.status;
+    let liveMinute: string | undefined;
+
+    if (matchedSpotlight) {
+      if (isFinishedSignal) {
+        status = 'FINISHED';
+        liveMinute = 'Full Time (FT)';
+      } else if (isLiveSignal || (hasScores && diffMinutes >= -5 && diffMinutes <= 155)) {
+        status = 'LIVE';
+        const minMatch = statusRaw.match(/\b(\d{1,2}(?:\+\d{1,2})?')/);
+        if (minMatch) {
+          liveMinute = minMatch[1];
+        } else if (/\b(ht|half\s*time|jeda)\b/i.test(statusRaw)) {
+          liveMinute = 'HT (Jeda)';
+        } else {
+          liveMinute = 'LIVE';
+        }
+      } else {
+        status = 'SCHEDULED';
+      }
+    }
+
+    const snapshot: SerpApiLiveSnapshot = {
+      matchId: heroMatch.id,
+      timestamp: Date.now(),
+      matchedSpotlight,
+      status,
+      homeScore,
+      awayScore,
+      liveMinute,
+      stadium: spotlight?.stadium,
+      liga1Rows: liga1Rows.length > 0 ? liga1Rows : undefined,
+    };
+
+    cachedSerpApiSnapshot = snapshot;
+    return snapshot;
+  } catch {
+    return cachedSerpApiSnapshot;
+  }
+}
+
 /**
  * Robust Multi-Source Google Search News RSS Scraper
  * Automatically queries and monitors:
@@ -705,7 +950,8 @@ export function verifyAndHealAllFixtures(
 
     const isPastDate = parsedDate && !isToday && parsedDate.getTime() < (nowDate.getTime() - 3600 * 1000 * 2);
 
-    if ((finishedHeadline && (diffMinutes >= 90 || isToday)) || isPastDate) {
+    // GUARD: Jangan pernah tandai FINISHED sebelum minimal 90 menit dari jadwal kick-off untuk laga hari ini
+    if ((finishedHeadline && diffMinutes >= 90) || isPastDate) {
       fixture.status = 'FINISHED';
       if (!fixture.time || !fixture.time.startsWith('Full Time') && fixture.time !== 'FT') {
         fixture.time = 'Full Time (FT)';
@@ -1168,12 +1414,11 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
     VERIFIED_FIXTURES_2026_2027.find((f) => isFixtureTodayWib(f.date, now) || f.status === 'LIVE') ||
     VERIFIED_FIXTURES_2026_2027[0];
 
-  // 2. Scrape Multi-Source Google Search News RSS secara Real-Time
-  // Mencakup Hero Match, Seluruh Fixtures, dan Top Scorer Tiap Event
-  const liveGoogleHeadlines = await fetchGoogleSearchLiveMatch(
-    initialHero,
-    VERIFIED_FIXTURES_2026_2027
-  );
+  // 2. Fetch SerpApi Google Sports Box (jika SERPAPI_KEY tersedia) + Google Search News RSS secara paralel
+  const [serpApiSnapshot, liveGoogleHeadlines] = await Promise.all([
+    fetchSerpApiLiveSports(initialHero, now),
+    fetchGoogleSearchLiveMatch(initialHero, VERIFIED_FIXTURES_2026_2027),
+  ]);
 
   // 3. Evaluasi & Perbaikan Mandiri Seluruh Fixtures (Self-Healing)
   const dynamicFixtures = verifyAndHealAllFixtures(
@@ -1182,14 +1427,63 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
     now
   );
 
+  // 3b. Terapkan hasil terstruktur Google Sports Box dari SerpApi sebagai sumber prioritas
+  if (serpApiSnapshot && serpApiSnapshot.matchedSpotlight) {
+    const targetHero = dynamicFixtures.find((f) => f.id === serpApiSnapshot.matchId);
+    if (targetHero) {
+      targetHero.status = serpApiSnapshot.status;
+      if (serpApiSnapshot.status === 'SCHEDULED') {
+        targetHero.homeScore = undefined;
+        targetHero.awayScore = undefined;
+      } else {
+        if (typeof serpApiSnapshot.homeScore === 'number') {
+          targetHero.homeScore = serpApiSnapshot.homeScore;
+        }
+        if (typeof serpApiSnapshot.awayScore === 'number') {
+          targetHero.awayScore = serpApiSnapshot.awayScore;
+        }
+      }
+      if (serpApiSnapshot.liveMinute) {
+        targetHero.time = serpApiSnapshot.liveMinute;
+      }
+    }
+  }
+
   // 4. Kalkulasi Top Scorer Dinamis Tiap Event (Liga 1, ACL Two, Shopee Cup)
   const dynamicTopScorers = computeDynamicTopScorers(dynamicFixtures, liveGoogleHeadlines);
 
-  // 5. Kalkulasi Klasemen Resmi Tiga Kompetisi
-  const calculatedStandings: LeagueStandingRow[] = computeSortedStandings(
+  // 5. Kalkulasi Klasemen Resmi Tiga Kompetisi (Sinkronkan juga tabel Liga 1 dari Google Sports bila tersedia)
+  let calculatedStandings: LeagueStandingRow[] = computeSortedStandings(
     BRI_LIGA_1_STANDINGS_2026_2027,
     []
   );
+  if (serpApiSnapshot?.liga1Rows && serpApiSnapshot.liga1Rows.length > 0) {
+    calculatedStandings = calculatedStandings.map((row) => {
+      const matched = serpApiSnapshot.liga1Rows?.find((sr) =>
+        teamMatchesFixtureName(sr.name, row.team)
+      );
+      if (!matched) return row;
+      return {
+        ...row,
+        rank: matched.rank,
+        played: matched.played,
+        won: matched.won,
+        drawn: matched.drawn,
+        lost: matched.lost,
+        gd: matched.gd,
+        points: matched.points,
+      };
+    });
+    calculatedStandings.sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.gd !== a.gd) return b.gd - a.gd;
+      return a.rank - b.rank;
+    });
+    calculatedStandings = calculatedStandings.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+    }));
+  }
   const calculatedAcl: GroupTeam[] = computeSortedGroupStandings(
     ACL_GROUP_STANDINGS_2026_2027,
     []
@@ -1381,6 +1675,9 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
     if (cachedLiveInference.bulletin) {
       liveData.summaryBulletin = cachedLiveInference.bulletin;
     }
+    if (cachedLiveInference.liveMinute) {
+      liveData.liveMatch.liveMinute = cachedLiveInference.liveMinute;
+    }
     if (
       typeof cachedLiveInference.homeScore === 'number' &&
       typeof cachedLiveInference.awayScore === 'number'
@@ -1393,6 +1690,9 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
         targetFix.awayScore = cachedLiveInference.awayScore;
         if (cachedLiveInference.status) {
           targetFix.status = cachedLiveInference.status;
+        }
+        if (cachedLiveInference.liveMinute) {
+          targetFix.time = cachedLiveInference.liveMinute;
         }
       }
     }
@@ -1487,15 +1787,26 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               }>;
             };
 
-            const parsedHome =
-              typeof parsed.homeScore === 'number'
-                ? parsed.homeScore
-                : currentHeroMatch.homeScore ?? 0;
-            const parsedAway =
-              typeof parsed.awayScore === 'number'
-                ? parsed.awayScore
-                : currentHeroMatch.awayScore ?? 0;
-            const parsedStatus = parsed.status || currentHeroMatch.status;
+            const serpAuthoritativeForHero = Boolean(
+              serpApiSnapshot?.matchedSpotlight && serpApiSnapshot.matchId === currentHeroMatch.id
+            );
+
+            const parsedHome = serpAuthoritativeForHero
+              ? serpApiSnapshot?.homeScore ?? currentHeroMatch.homeScore ?? 0
+              : typeof parsed.homeScore === 'number'
+              ? parsed.homeScore
+              : currentHeroMatch.homeScore ?? 0;
+            const parsedAway = serpAuthoritativeForHero
+              ? serpApiSnapshot?.awayScore ?? currentHeroMatch.awayScore ?? 0
+              : typeof parsed.awayScore === 'number'
+              ? parsed.awayScore
+              : currentHeroMatch.awayScore ?? 0;
+            const parsedStatus = serpAuthoritativeForHero
+              ? serpApiSnapshot?.status ?? currentHeroMatch.status
+              : parsed.status || currentHeroMatch.status;
+            const resolvedMinute = serpAuthoritativeForHero
+              ? serpApiSnapshot?.liveMinute || currentHeroMatch.time
+              : parsed.liveMinute || currentHeroMatch.time;
             const cleanBulletin = parsed.bulletin
               ? parsed.bulletin.replace(/\*\*/g, '').trim()
               : dynamicBulletin;
@@ -1503,15 +1814,15 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
             liveData.liveMatch.homeScore = parsedHome;
             liveData.liveMatch.awayScore = parsedAway;
             liveData.liveMatch.isLive = parsedStatus === 'LIVE';
-            if (parsed.liveMinute) {
-              liveData.liveMatch.liveMinute = parsed.liveMinute;
+            if (resolvedMinute) {
+              liveData.liveMatch.liveMinute = resolvedMinute;
             }
             liveData.summaryBulletin = cleanBulletin;
 
             const targetFix = dynamicFixtures.find((f) => f.id === currentHeroMatch.id);
             if (targetFix) {
               const isHeroStrictFuture = isFixtureInFuture(targetFix.date, targetFix.time, now);
-              if (isHeroStrictFuture) {
+              if (isHeroStrictFuture || parsedStatus === 'SCHEDULED') {
                 targetFix.status = 'SCHEDULED';
                 targetFix.homeScore = undefined;
                 targetFix.awayScore = undefined;
@@ -1519,8 +1830,8 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 targetFix.homeScore = parsedHome;
                 targetFix.awayScore = parsedAway;
                 targetFix.status = parsedStatus;
-                if (parsed.liveMinute) {
-                  targetFix.time = parsed.liveMinute;
+                if (resolvedMinute) {
+                  targetFix.time = resolvedMinute;
                 }
               }
             }

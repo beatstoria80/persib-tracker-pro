@@ -490,7 +490,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
 
     const interval = setInterval(syncBackground, 5000);
 
-    // 1-second real-time live match minute ticker in UI
+    // 1-second fallback minute ticker ONLY when server has not provided a specific live minute (e.g. generic "LIVE")
     const liveClockInterval = setInterval(() => {
       setFixtures((prev) => {
         const hasLive = prev.some((f) => f.status === 'LIVE');
@@ -498,19 +498,15 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
         const now = new Date();
         return prev.map((f) => {
           if (f.status !== 'LIVE') return f;
+          const hasOfficialMinute =
+            /\d+'/.test(f.time || '') || /HT|Jeda|Babak/i.test(f.time || '');
+          if (hasOfficialMinute) return f;
+
           const origTime = VERIFIED_FIXTURES_2026_2027.find((orig) => orig.id === f.id)?.time || '19:15 WIB';
           const kickoff = parseIndonesianFixtureDate(f.date, origTime);
           if (!kickoff) return f;
           const diffMin = Math.floor((now.getTime() - kickoff.getTime()) / 60000);
-          if (diffMin < 0) return f;
-          if (diffMin > 125) {
-            // Autonomous transition: after match window, finalize status to FINISHED
-            return {
-              ...f,
-              status: 'FINISHED' as const,
-              time: 'Full Time (FT)',
-            };
-          }
+          if (diffMin < 0 || diffMin > 145) return f;
           let liveMinute = `${diffMin + 1}'`;
           if (diffMin >= 45 && diffMin < 60) {
             liveMinute = 'HT (Jeda)';

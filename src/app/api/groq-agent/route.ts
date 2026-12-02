@@ -12,11 +12,18 @@ export const revalidate = 0;
 export async function GET() {
   try {
     const liveData = await supplyLiveClubData();
-    return NextResponse.json({
-      success: true,
-      pipeline: BACKEND_DATA_AGENT_PIPELINE,
-      data: liveData,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        pipeline: BACKEND_DATA_AGENT_PIPELINE,
+        data: liveData,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
+        },
+      }
+    );
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Internal Server Error';
     return NextResponse.json(
