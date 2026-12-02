@@ -24,7 +24,7 @@ import {
   FINANCIAL_OVERVIEW_2026_2027,
   TOP_SCORERS_2026_2027,
 } from '@/data/persib-data';
-import { isFixtureTodayWib, parseIndonesianFixtureDate } from '@/lib/groq';
+import { parseIndonesianFixtureDate } from '@/lib/groq';
 import { computeDynamicPlayerStats } from '@/lib/groq-collector';
 
 export type AppThemeState = 'minimal' | 'pro';
@@ -32,22 +32,22 @@ export type ActiveHub = 'match-center' | 'roster' | 'transparency' | 'ai-chat';
 export type MatchDisplayMode = 'official_result' | 'upcoming_schedule' | 'tactical_simulation';
 
 // REFACTOR: System-level Pop-up Window Configuration store (hydration-safe via useSyncExternalStore)
-const VIDEO_POPUP_CONFIG_KEY = 'persib_video_popup_config_v1';
+const VIDEO_POPUP_CONFIG_KEY = 'persib_video_popup_config_v2';
 
 export const DEFAULT_VIDEO_POPUP_CONFIG: VideoPopupConfig = {
   openMode: 'popup',
   windowSize: 'standard',
-  position: 'center',
+  position: 'floating',
   autoplay: true,
   mutedOnOpen: false,
-  backdropBlur: true,
+  backdropBlur: false,
   closeOnBackdrop: true,
   closeOnEsc: true,
   defaultSource: 'auto',
 };
 
 const VALID_SIZES = new Set(['compact', 'standard', 'cinema']);
-const VALID_POSITIONS = new Set(['center', 'bottom', 'pip']);
+const VALID_POSITIONS = new Set(['floating', 'center', 'bottom']);
 const VALID_SOURCES = new Set(['auto', 'youtube', 'mp4']);
 
 function sanitizeVideoPopupConfig(raw: unknown): VideoPopupConfig {
@@ -193,10 +193,7 @@ const ClubTrackerContext = createContext<ClubTrackerContextType | undefined>(und
 export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<AppThemeState>('minimal');
   const [activeHub, setActiveHub] = useState<ActiveHub>('match-center');
-  const [activeTournament, setActiveTournament] = useState<TournamentKey>(() => {
-    const matchToday = VERIFIED_FIXTURES_2026_2027.find((f) => isFixtureTodayWib(f.date) || f.status === 'LIVE');
-    return matchToday?.tournamentKey || 'liga1';
-  });
+  const [activeTournament, setActiveTournament] = useState<TournamentKey>('liga1');
   const [matchDisplayMode, setMatchDisplayMode] = useState<MatchDisplayMode>('official_result');
   const [players, setPlayers] = useState<Player[]>(() =>
     computeDynamicPlayerStats(OFFICIAL_SQUAD_2026_2027, VERIFIED_FIXTURES_2026_2027, TOP_SCORERS_2026_2027)
@@ -342,13 +339,9 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
             setTopScorers(payload.topScorers);
           }
 
-          // 2. Sinkronisasi Jadwal & Hasil Pertandingan
+          // 2. Sinkronisasi Jadwal & Hasil Pertandingan (tanpa mengubah tab kompetisi pilihan pengguna)
           if (payload.fixtures && Array.isArray(payload.fixtures)) {
             setFixtures([...payload.fixtures]);
-            const matchToday = payload.fixtures.find((f: MatchFixture) => isFixtureTodayWib(f.date) || f.status === 'LIVE');
-            if (matchToday?.tournamentKey) {
-              setActiveTournament(matchToday.tournamentKey);
-            }
           }
 
           // 3. Sinkronisasi Skuad Pemain & Medis (Fitness Live Updates)
@@ -443,10 +436,6 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
             }
             if (payload.fixtures && Array.isArray(payload.fixtures)) {
               setFixtures([...payload.fixtures]);
-              const matchToday = payload.fixtures.find((f: MatchFixture) => isFixtureTodayWib(f.date) || f.status === 'LIVE');
-              if (matchToday?.tournamentKey) {
-                setActiveTournament(matchToday.tournamentKey);
-              }
             }
             if (payload.players && Array.isArray(payload.players)) {
               setPlayers([...payload.players]);

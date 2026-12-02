@@ -357,7 +357,7 @@ export interface FeedNewsItem {
 
 // REFACTOR: System Pop-up Window Configuration & Active Goal Video State types
 export type VideoPopupSize = 'compact' | 'standard' | 'cinema';
-export type VideoPopupPosition = 'center' | 'bottom' | 'pip';
+export type VideoPopupPosition = 'floating' | 'center' | 'bottom';
 export type VideoPopupDefaultSource = 'auto' | 'youtube' | 'mp4';
 
 export interface VideoPopupConfig {

@@ -15,26 +15,23 @@ import {
   Copy,
   Check,
   RotateCcw,
-  Maximize2,
-  Minimize2,
   SlidersHorizontal,
 } from 'lucide-react';
 
 const SIZE_CLASS_MAP: Record<VideoPopupSize, string> = {
-  compact: 'max-w-sm',
-  standard: 'max-w-lg',
-  cinema: 'max-w-2xl',
+  compact: 'max-w-[350px]',
+  standard: 'max-w-[400px]',
+  cinema: 'max-w-lg',
 };
 
 const POSITION_CONTAINER_MAP: Record<VideoPopupPosition, string> = {
+  floating: 'items-end justify-center p-3 pb-24',
   center: 'items-center justify-center p-3.5 sm:p-5',
-  bottom: 'items-end justify-center p-2.5 sm:p-5',
-  pip: 'items-end justify-center sm:justify-end p-3 pb-24 pointer-events-none',
+  bottom: 'items-end justify-center p-3 pb-24 sm:p-5',
 };
 
 export function VideoGoalPopupModal() {
   const {
-    mode,
     activeGoalVideo,
     setActiveGoalVideo,
     videoPopupConfig,
@@ -44,11 +41,10 @@ export function VideoGoalPopupModal() {
     setIsVideoPopupSettingsOpen,
   } = useClubTracker();
 
-  const isPro = mode === 'pro';
   const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
 
   const isOpen = Boolean(activeGoalVideo || isVideoPopupSettingsOpen);
-  const isPipMode = videoPopupConfig.position === 'pip' && Boolean(activeGoalVideo) && !isVideoPopupSettingsOpen;
+  const isFloatingMode = videoPopupConfig.position === 'floating' && !isVideoPopupSettingsOpen;
 
   const handleCloseAll = () => {
     setActiveGoalVideo(null);
@@ -68,28 +64,19 @@ export function VideoGoalPopupModal() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, videoPopupConfig.closeOnEsc, setActiveGoalVideo, setIsVideoPopupSettingsOpen]);
 
-  // Lock page scroll only for modal overlays (center / bottom), never in PiP floating mode
-  useEffect(() => {
-    if (!isOpen || isPipMode) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen, isPipMode]);
-
   if (!isOpen) return null;
 
-  const sizeClass = isPipMode ? 'max-w-sm' : SIZE_CLASS_MAP[videoPopupConfig.windowSize];
-  const containerAlignClass = isPipMode
-    ? POSITION_CONTAINER_MAP.pip
-    : POSITION_CONTAINER_MAP[videoPopupConfig.position];
+  const sizeClass = SIZE_CLASS_MAP[videoPopupConfig.windowSize];
+  const containerAlignClass = POSITION_CONTAINER_MAP[videoPopupConfig.position];
 
-  const backdropClass = isPipMode
-    ? 'bg-transparent'
-    : videoPopupConfig.backdropBlur
-    ? 'bg-black/85 backdrop-blur-md'
-    : 'bg-black/75';
+  // Keep background transparent/subtle like the reference screenshot so the app never turns into a black page
+  const backdropClass = videoPopupConfig.backdropBlur
+    ? 'bg-slate-950/25 backdrop-blur-[2px]'
+    : 'bg-transparent';
+
+  const containerPointerClass = isFloatingMode && !videoPopupConfig.closeOnBackdrop
+    ? 'pointer-events-none'
+    : 'pointer-events-auto';
 
   const handleCopyShareLink = async () => {
     if (!activeGoalVideo?.externalHighlightUrl || typeof navigator === 'undefined') return;
@@ -110,24 +97,20 @@ export function VideoGoalPopupModal() {
   return (
     <div
       role="dialog"
-      aria-modal={!isPipMode}
+      aria-modal={!isFloatingMode}
       aria-label={activeGoalVideo ? activeGoalVideo.title : 'Konfigurasi Sistem Jendela Pop-up Video'}
-      className={`fixed inset-0 z-[100000] flex ${containerAlignClass} ${backdropClass} animate-in fade-in duration-200`}
+      className={`fixed inset-0 z-[100000] flex ${containerAlignClass} ${backdropClass} ${containerPointerClass} animate-in fade-in duration-200`}
       onClick={() => {
-        if (!isPipMode && videoPopupConfig.closeOnBackdrop) {
+        if (videoPopupConfig.closeOnBackdrop) {
           handleCloseAll();
         }
       }}
     >
       <div
-        className={`pointer-events-auto w-full ${sizeClass} rounded-3xl overflow-hidden shadow-2xl border transition-all animate-in zoom-in-95 duration-200 ${
-          isPro
-            ? 'bg-[#0B0F19] text-white border-blue-500/40 shadow-blue-950/60'
-            : 'bg-[#0B0F19] text-white border-blue-500/40 shadow-black/50'
-        }`}
+        className={`pointer-events-auto w-full ${sizeClass} rounded-3xl overflow-hidden shadow-[0_20px_50px_rgba(2,6,23,0.45)] border border-blue-500/40 bg-[#0B0F19] text-white transition-all animate-in zoom-in-95 duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Pop-up Header */}
+        {/* Pop-up Header (Tanpa tombol perbesar agar tidak membuka tampilan full layar gelap) */}
         <div className="p-3.5 sm:p-4 bg-gradient-to-r from-blue-950 via-[#0E1528] to-blue-950 border-b border-blue-900/40 flex items-start justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 mb-1 flex-wrap">
@@ -172,21 +155,6 @@ export function VideoGoalPopupModal() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {activeGoalVideo && (
-              <button
-                type="button"
-                onClick={() =>
-                  updateVideoPopupConfig({
-                    position: isPipMode ? 'center' : 'pip',
-                  })
-                }
-                title={isPipMode ? 'Perbesar Pop-up ke Tengah' : 'Mode Mini Pop-up Mengambang'}
-                aria-label={isPipMode ? 'Perbesar Pop-up' : 'Mode Mini Pop-up'}
-                className="w-8 h-8 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 flex items-center justify-center transition-all active:scale-90 cursor-pointer"
-              >
-                {isPipMode ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setIsVideoPopupSettingsOpen((prev) => !prev)}
@@ -213,7 +181,7 @@ export function VideoGoalPopupModal() {
 
         {/* System Pop-up Configuration Panel */}
         {isVideoPopupSettingsOpen && (
-          <div className="p-4 bg-[#090D18] border-b border-blue-900/40 space-y-3 max-h-[65vh] overflow-y-auto">
+          <div className="p-4 bg-[#090D18] border-b border-blue-900/40 space-y-3 max-h-[60vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-black text-cyan-300 uppercase tracking-wider">
@@ -243,7 +211,7 @@ export function VideoGoalPopupModal() {
                   [
                     { id: 'compact', label: 'Ringkas' },
                     { id: 'standard', label: 'Standar' },
-                    { id: 'cinema', label: 'Sinema' },
+                    { id: 'cinema', label: 'Lebar' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -270,9 +238,9 @@ export function VideoGoalPopupModal() {
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
+                    { id: 'floating', label: 'Mengambang' },
                     { id: 'center', label: 'Tengah' },
-                    { id: 'bottom', label: 'Sheet Bawah' },
-                    { id: 'pip', label: 'Mini Mengambang' },
+                    { id: 'bottom', label: 'Bawah' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -326,7 +294,7 @@ export function VideoGoalPopupModal() {
                 [
                   { key: 'autoplay', label: 'Autoplay Video' },
                   { key: 'mutedOnOpen', label: 'Mulai Tanpa Suara' },
-                  { key: 'backdropBlur', label: 'Blur Latar Belakang' },
+                  { key: 'backdropBlur', label: 'Redupkan Latar' },
                   { key: 'closeOnBackdrop', label: 'Tutup Klik Luar' },
                   { key: 'closeOnEsc', label: 'Tutup Tombol ESC' },
                 ] as const
@@ -434,10 +402,9 @@ export function VideoGoalPopupModal() {
                   key={`${activeGoalVideo.youtubeId}-${videoPopupConfig.autoplay}-${videoPopupConfig.mutedOnOpen}`}
                   src={`https://www.youtube-nocookie.com/embed/${activeGoalVideo.youtubeId}?autoplay=${
                     videoPopupConfig.autoplay ? 1 : 0
-                  }&mute=${videoPopupConfig.mutedOnOpen ? 1 : 0}&rel=0&modestbranding=1&playsinline=1`}
+                  }&mute=${videoPopupConfig.mutedOnOpen ? 1 : 0}&rel=0&modestbranding=1&playsinline=1&fs=0`}
                   title={activeGoalVideo.title}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
                   className="w-full h-full border-0 select-none"
                 />
               ) : activeGoalVideo.videoUrl ? (
