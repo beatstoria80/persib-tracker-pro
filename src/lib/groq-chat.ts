@@ -31,10 +31,44 @@ export interface ChatCompletionOptions {
   maxTokens?: number;
 }
 
+const PERSIB_TOPIC_KEYWORDS = [
+  'persib',
+  'bobotoh',
+  'maung',
+  'pangeran biru',
+  'hodak',
+  'bojan',
+  'gbla',
+  'acl two',
+  'acl 2',
+  'shopee cup',
+  'super league',
+  'liga 1',
+  'peralta',
+  'menalo',
+  'sekulic',
+  'sekulić',
+  'thom haye',
+  'marc klok',
+  'beckham putra',
+  'ragnar',
+  'teja paku alam',
+  'sandy walsh',
+  'viettel',
+  'persita',
+  'persebaya',
+  'bali united',
+];
+
+export function isPersibFocusedQuery(userMessage: string): boolean {
+  const lower = userMessage.toLowerCase();
+  return PERSIB_TOPIC_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
 /**
  * Dynamic Live Grounding Collector for AI Groq Chat
- * Queries Google News RSS in real-time based on the user's inquiry.
- * Eliminates reliance on static, outdated .ts files.
+ * Collects real-time Google News RSS headlines (Indonesian & International Football)
+ * tailored to the user's question without forcing PERSIB-only constraints on global queries.
  */
 export async function collectLiveGroundingForChat(userMessage: string): Promise<string[]> {
   const cleanInput = userMessage
@@ -43,49 +77,92 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Extract core keywords from user inquiry
   const stopWords = new Set([
-    'apa', 'siapa', 'bagaimana', 'kapan', 'di', 'ke', 'dari', 'yang', 'ini', 'itu',
-    'apakah', 'berapa', 'tolong', 'jelaskan', 'dong', 'min', 'bot', 'tentang', 'soal',
-    'ada', 'pada', 'untuk', 'dengan', 'dan', 'atau', 'laga', 'info', 'update'
+    'apa', 'siapa', 'bagaimana', 'kapan', 'dimana', 'mengapa', 'kenapa', 'di', 'ke', 'dari',
+    'yang', 'ini', 'itu', 'apakah', 'berapa', 'tolong', 'jelaskan', 'dong', 'min', 'bot',
+    'tentang', 'soal', 'ada', 'pada', 'untuk', 'dengan', 'dan', 'atau', 'laga', 'info',
+    'update', 'terbaru', 'terkini', 'sekarang', 'hari', 'bisa', 'kamu', 'tolong',
   ]);
   const meaningfulWords = cleanInput
     .split(' ')
     .filter((w) => w.length > 2 && !stopWords.has(w))
-    .slice(0, 5)
+    .slice(0, 6)
     .join(' ');
 
-  // Formulate dynamic search variants
-  const queriesToRun: string[] = [];
-  if (meaningfulWords) {
-    queriesToRun.push(`PERSIB Bandung ${meaningfulWords}`);
+  const isPersibTopic = isPersibFocusedQuery(userMessage);
+
+  interface RssSearchTask {
+    query: string;
+    hl: string;
+    gl: string;
+    ceid: string;
   }
 
-  if (cleanInput.includes('acl') || cleanInput.includes('seoul') || cleanInput.includes('asia') || cleanInput.includes('grup')) {
-    queriesToRun.push('PERSIB Bandung ACL Two skor hasil klasemen');
-  } else if (cleanInput.includes('jadwal') || cleanInput.includes('kapan') || cleanInput.includes('lawan') || cleanInput.includes('berikutnya')) {
-    queriesToRun.push('PERSIB Bandung jadwal pertandingan berikutnya');
-  } else if (cleanInput.includes('pemain') || cleanInput.includes('skuad') || cleanInput.includes('transfer') || cleanInput.includes('cedera')) {
-    queriesToRun.push('PERSIB Bandung berita pemain skuad cedera transfer');
+  const searchTasks: RssSearchTask[] = [];
+
+  if (isPersibTopic) {
+    if (meaningfulWords) {
+      searchTasks.push({
+        query: `PERSIB Bandung ${meaningfulWords}`,
+        hl: 'id',
+        gl: 'ID',
+        ceid: 'ID:id',
+      });
+    }
+    if (cleanInput.includes('acl') || cleanInput.includes('seoul') || cleanInput.includes('viettel') || cleanInput.includes('asia')) {
+      searchTasks.push({
+        query: 'PERSIB Bandung ACL Two skor hasil klasemen',
+        hl: 'id',
+        gl: 'ID',
+        ceid: 'ID:id',
+      });
+    } else if (cleanInput.includes('jadwal') || cleanInput.includes('kapan') || cleanInput.includes('lawan')) {
+      searchTasks.push({
+        query: 'PERSIB Bandung jadwal pertandingan berikutnya',
+        hl: 'id',
+        gl: 'ID',
+        ceid: 'ID:id',
+      });
+    } else {
+      searchTasks.push({
+        query: 'PERSIB Bandung berita skor hasil terkini',
+        hl: 'id',
+        gl: 'ID',
+        ceid: 'ID:id',
+      });
+    }
   } else {
-    queriesToRun.push('PERSIB Bandung berita skor hasil terkini');
+    // Global & International Football + General Topic Grounding (ID + EN Google News RSS)
+    const idQuery = meaningfulWords
+      ? `${meaningfulWords} sepak bola`
+      : 'berita sepak bola internasional liga champions premier league terkini';
+    const enQuery = meaningfulWords
+      ? `${meaningfulWords} football OR soccer`
+      : 'international football news champions league premier league';
+
+    searchTasks.push(
+      { query: idQuery, hl: 'id', gl: 'ID', ceid: 'ID:id' },
+      { query: enQuery, hl: 'en', gl: 'US', ceid: 'US:en' }
+    );
   }
 
   const collectedHeadlines: string[] = [];
   const seenHeadlines = new Set<string>();
 
   await Promise.all(
-    queriesToRun.slice(0, 2).map(async (query) => {
+    searchTasks.slice(0, 2).map(async (task) => {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3500);
-        const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=id&gl=ID&ceid=ID:id`;
+        const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+          task.query
+        )}&hl=${task.hl}&gl=${task.gl}&ceid=${task.ceid}`;
 
         const res = await fetch(rssUrl, {
           cache: 'no-store',
           signal: controller.signal,
           headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerChatGrounding/2.0)',
+            'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerChatGrounding/3.0)',
           },
         });
         clearTimeout(timeout);
@@ -94,7 +171,7 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
           const xml = await res.text();
           const itemRegex = /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>[\s\S]*?<\/item>/g;
           let match: RegExpExecArray | null;
-          while ((match = itemRegex.exec(xml)) !== null && collectedHeadlines.length < 8) {
+          while ((match = itemRegex.exec(xml)) !== null && collectedHeadlines.length < 10) {
             const rawTitle = match[1]
               .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
               .replace(/&amp;/g, '&')

@@ -69,23 +69,14 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
       id: 'init-1',
       sender: 'ai',
       text:
-        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• ⭐ Laga Terdekat (ACL Two MD6): The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 2026, 17:00 WIB • RCTI / Vision+)\n• 📅 Super League Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Indosiar / Vidio)\n• 🌏 Shopee Cup MD3: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • RCTI / Vision+)\n• 📊 Klasemen: Super League (#4, 19 Poin), Juara Grup E ACL Two (15 Poin), & Puncak Grup B Shopee Cup (6 Poin)\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, Beckham Putra, dan Peralta.\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
+        'Sampurasun! ⚽💬\n\nSelamat datang di Football & Persib AI Chat (LLM Umum + Berita Sepak Bola Internasional & PERSIB Real-Time).\n\nTanyakan apa saja seputar:\n• 🌍 Sepak Bola Internasional: Premier League, Champions League, La Liga, Serie A, Bundesliga, Piala Dunia & Transfer Global\n• ⭐ PERSIB Bandung: ACL Two (The Cong-Viettel vs PERSIB, 17:00 WIB), BRI Super League & Shopee Cup\n• 📋 Analisis Taktik, Profil Pemain Dunia, Timnas Indonesia & Regulasi Sepak Bola\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
       timestamp: 'Baru saja',
       category: 'general',
       actionableTips: [
-        'Klik topik rekomendasi di bilah atas untuk jawaban analitis cepat.',
-        'Data klasemen dan jadwal terverifikasi faktual musim aktif 2026/2027.',
-        'Gunakan tombol copy di setiap jawaban untuk membagikan ke sesama Bobotoh.',
+        'Tanya berita & hasil terkini liga top Eropa atau kompetisi internasional.',
+        'Tanya analisis taktik, transfer global, atau statistik pemain dunia.',
+        'Tanya info terbaru PERSIB di ACL Two, Super League & Shopee Cup.',
       ],
-      metricsContext: {
-        leagueRank: 4,
-        points: 19,
-        matchRecord: '10 Main: 6M 1S 3K (+7 SG)',
-        nextOpponent: 'Persita Tangerang',
-        nextMatchDate: 'Minggu, 29 Nov 2026 (19:00 WIB)',
-        shopeeRank: 1,
-        aclStatus: 'Juara Grup E (16 Besar)',
-      },
     },
   ]);
 

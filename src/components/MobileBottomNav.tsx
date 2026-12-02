@@ -3,8 +3,7 @@
 import React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useClubTracker, ActiveHub } from '@/context/ClubTrackerContext';
-import { Trophy, Users, Building2 } from 'lucide-react';
-import { SoccerChatIcon } from '@/components/icons/SoccerChatIcon';
+import { Trophy, Users, Building2, MessageSquare } from 'lucide-react';
 
 export function MobileBottomNav() {
   const router = useRouter();
@@ -37,7 +36,7 @@ export function MobileBottomNav() {
     {
       id: 'ai-chat',
       label: 'Chat',
-      icon: <SoccerChatIcon className="w-4.5 h-4.5 text-blue-700 dark:text-cyan-300" />,
+      icon: <MessageSquare className="w-4.5 h-4.5" />,
       badge: 'LIVE',
       route: '/chat',
     },

@@ -39,20 +39,14 @@ export default function ChatDedicatedPage() {
       id: 'init-1',
       sender: 'ai',
       text:
-        '**Sampurasun, Bobotoh!** ⚽💬\n\nSelamat datang di **Persib Chat** resmi musim **2026/2027**.\n\nTanyakan apa saja seputar:\n* 🏆 **Hasil Pekan 10:** PERSIB 2 - 1 Bali United (Comeback kilat Peralta 79\' & Menalo 81\' amankan 19 poin di papan atas!)\n* 📅 **Jadwal Pekan 11:** Persita Tangerang vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB di Gelora Bung Tomo)\n* 📊 **Klasemen:** Posisi PERSIB di Super League (#4, 19 Poin) & Puncak Shopee Cup (#1, 6 Poin)\n* ⭐ **ACL Two Asia:** Rekor 100% Juara Grup E & Tiket 16 Besar Asia\n* 📋 **Taktik & Skuad:** Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, dan Peralta.\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
+        'Sampurasun! ⚽💬\n\nSelamat datang di Football & Persib AI Chat.\n\nDidukung kecerdasan LLM umum dan berita Google News real-time (Indonesia & Internasional). Anda bisa bertanya apa saja seputar:\n• 🌍 Sepak Bola Internasional: Premier League, Champions League, La Liga, Serie A, Bundesliga, Piala Dunia, FIFA & Transfer Dunia\n• 🇮🇩 Timnas Indonesia & PERSIB Bandung: Laga ACL Two, BRI Super League, dan Shopee Cup\n• 📊 Analisis Taktik, Sejarah, Regulasi VAR, & Profil Pemain Global\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan apa saja!',
       timestamp: 'Baru saja',
       category: 'general',
       actionableTips: [
-        'Klik tombol topik cepat di bilah atas untuk jawaban taktis instan.',
-        'Data jadwal dan klasemen terverifikasi faktual musim aktif 2026/2027.',
-        'Gunakan tombol salin untuk membagikan info ke sesama Bobotoh.',
+        'Tanya berita & skor terbaru liga Eropa atau Liga Champions.',
+        'Tanya analisis taktik, transfer pemain dunia, atau Timnas Indonesia.',
+        'Tanya info terbaru PERSIB di ACL Two, Super League & Shopee Cup.',
       ],
-      metricsContext: {
-        leagueRank: 4,
-        points: 19,
-        nextOpponent: 'Persita Tangerang',
-        nextMatchDate: '29 Nov 2026 (19:00 WIB)',
-      },
     },
   ]);
 
@@ -140,7 +134,7 @@ export default function ChatDedicatedPage() {
       {
         id: createMessageId('init'),
         sender: 'ai',
-        text: 'Obrolan telah direset. Ada yang ingin Bobotoh ketahui seputar jadwal, klasemen, atau taktik Persib musim 2026/2027?',
+        text: 'Obrolan telah direset. Silakan tanyakan berita sepak bola internasional, liga top Eropa, analisis taktik, maupun update PERSIB Bandung!',
         timestamp: getLocalWibTimeString(),
         category: 'general',
       },

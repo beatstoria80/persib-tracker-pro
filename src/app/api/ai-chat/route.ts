@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   cleanAiResponseText,
   collectLiveGroundingForChat,
+  isPersibFocusedQuery,
   requestGroqChatCompletion,
   ChatMessage,
 } from '@/lib/groq-chat';
@@ -16,18 +17,18 @@ interface ChatHistoryItem {
 
 type ChatCategory = 'match' | 'standing' | 'shopee' | 'acl' | 'tactical' | 'squad' | 'general';
 
-function detectCategory(message: string): ChatCategory {
+function detectCategory(message: string, isPersibTopic: boolean): ChatCategory {
   const lower = message.toLowerCase();
-  if (lower.includes('acl') || lower.includes('seoul') || lower.includes('asia') || lower.includes('champions league')) {
+  if (lower.includes('acl') || lower.includes('seoul') || lower.includes('viettel') || lower.includes('asia') || lower.includes('champions league')) {
     return 'acl';
   }
   if (lower.includes('shopee') || lower.includes('asean') || lower.includes('club championship')) {
     return 'shopee';
   }
-  if (lower.includes('klasemen') || lower.includes('posisi') || lower.includes('peringkat') || lower.includes('poin')) {
+  if (lower.includes('klasemen') || lower.includes('posisi') || lower.includes('peringkat') || lower.includes('poin') || lower.includes('standings')) {
     return 'standing';
   }
-  if (lower.includes('taktik') || lower.includes('formasi') || lower.includes('hodak') || lower.includes('strategi')) {
+  if (lower.includes('taktik') || lower.includes('formasi') || lower.includes('hodak') || lower.includes('strategi') || lower.includes('pressing')) {
     return 'tactical';
   }
   if (lower.includes('pemain') || lower.includes('skuad') || lower.includes('kiper') || lower.includes('transfer') || lower.includes('cedera')) {
@@ -36,26 +37,61 @@ function detectCategory(message: string): ChatCategory {
   if (lower.includes('skor') || lower.includes('laga') || lower.includes('jadwal') || lower.includes('tanding') || lower.includes('vs')) {
     return 'match';
   }
-  return 'general';
+  return isPersibTopic ? 'match' : 'general';
 }
 
-function generateActionableTips(category: ChatCategory): string[] {
+function generateActionableTips(category: ChatCategory, isPersibTopic: boolean): string[] {
+  if (!isPersibTopic) {
+    switch (category) {
+      case 'acl':
+        return [
+          'Update hasil & klasemen Liga Champions Eropa terbaru',
+          'Perkembangan klub Asia di kompetisi AFC musim ini',
+          'Bandingkan format fase liga UCL vs ACL Two',
+        ];
+      case 'standing':
+        return [
+          'Cek klasemen Premier League, La Liga & Serie A terkini',
+          'Update ranking FIFA & performa Timnas Indonesia',
+          'Persaingan gelar juara liga top Eropa musim ini',
+        ];
+      case 'tactical':
+        return [
+          'Analisis sistem pressing modern & build-up 3-2-5',
+          'Peran inverted fullback dalam sepak bola modern',
+          'Perbandingan gaya main manajer top Eropa',
+        ];
+      case 'squad':
+        return [
+          'Rumor & berita transfer resmi liga top Eropa',
+          'Performa bintang dunia (Mbappe, Haaland, Yamal, Salah)',
+          'Kabar skuad Timnas Indonesia & pemain diaspora',
+        ];
+      default:
+        return [
+          'Tanya berita & skor sepak bola internasional terbaru',
+          'Tanya analisis taktik, transfer, atau sejarah Piala Dunia',
+          'Tanya info terbaru PERSIB di ACL Two, Super League & Shopee Cup',
+        ];
+    }
+  }
+
   switch (category) {
     case 'acl':
       return [
-        'Cek hasil lengkap Matchday 5 ACL Two',
-        'Lihat klasemen akhir Grup E',
-        'Jadwal undian babak 16 besar Asia',
+        'Update laga PERSIB di ACL Two Grup E',
+        'Lihat klasemen & jadwal babak 16 besar Asia',
+        'Rekap hasil PERSIB vs FC Seoul (3-1)',
       ];
     case 'shopee':
       return [
         'Cek jadwal Shopee Cup kontra Lion City Sailors',
-        'Klasemen sementara Grup B Shopee Cup',
+        'Klasemen Grup B Shopee Cup ASEAN',
         'Daftar top skor turnamen ASEAN',
       ];
     case 'standing':
       return [
-        'Lihat klasemen Super League Pekan 10',
+        'Lihat klasemen Super League terbaru',
         'Update poin Grup E ACL Two',
         'Perbandingan selisih gol klub papan atas',
       ];
@@ -73,15 +109,15 @@ function generateActionableTips(category: ChatCategory): string[] {
       ];
     case 'match':
       return [
-        'Jadwal laga terdekat Super League vs Persita',
+        'Update laga hari ini The Cong-Viettel vs PERSIB',
+        'Jadwal Super League vs Persebaya Surabaya',
         'Rekap pencetak gol laga terakhir',
-        'Statistik tembakan dan penguasaan bola',
       ];
     default:
       return [
         'Tanya hasil laga terkini PERSIB',
-        'Tanya jadwal pertandingan berikutnya',
-        'Tanya info pemain & taktik Bojan Hodak',
+        'Tanya berita sepak bola internasional & Eropa',
+        'Tanya info pemain & taktik sepak bola',
       ];
   }
 }
@@ -99,8 +135,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const category = detectCategory(userMessage);
-    const actionableTips = generateActionableTips(category);
+    const isPersibTopic = isPersibFocusedQuery(userMessage);
+    const category = detectCategory(userMessage, isPersibTopic);
+    const actionableTips = generateActionableTips(category, isPersibTopic);
 
     // Compute dynamic current date and time in WIB
     const now = new Date();
@@ -119,58 +156,43 @@ export async function POST(req: NextRequest) {
         timeZone: 'UTC',
       }) + ' WIB';
 
-    // 1. DYNAMIC GROUNDING COLLECTION (Google News RSS in real-time)
-    // Completely replaces static .ts files and mock databases
+    // 1. DYNAMIC GROUNDING COLLECTION (Global & PERSIB Google News RSS)
     const liveGoogleHeadlines = await collectLiveGroundingForChat(userMessage);
 
     const groundingContext =
       liveGoogleHeadlines.length > 0
-        ? `BERITA & HASIL RESMI TERKINI (DIAMBIL REAL-TIME DARI GOOGLE NEWS RSS PER HARI INI):\n` +
+        ? `BERITA & HASIL TERKINI DARI GOOGLE NEWS RSS REAL-TIME (${isPersibTopic ? 'PERSIB & KOMPETISI TERKAIT' : 'SEPAK BOLA INTERNASIONAL & GLOBAL'}):\n` +
           liveGoogleHeadlines.map((h, i) => `${i + 1}. ${h}`).join('\n')
-        : 'Tidak ada berita RSS tambahan untuk kueri ini. Gunakan fakta sepak bola resmi yang terverifikasi.';
+        : 'Tidak ada berita RSS tambahan untuk kueri ini. Gunakan pengetahuan luas LLM sepak bola internasional dan informasi umum yang akurat.';
 
-    // 2. CONSTRUCT DYNAMIC SYSTEM PROMPT (No hardcoded fake mock walls)
-    const systemPrompt = `Kamu adalah "Bobotoh AI - Persib & Football Intelligence", asisten cerdas resmi klub PERSIB Bandung dan ensiklopedia sepak bola dunia.
+    // Inject internal PERSIB reference ONLY when the user asks about PERSIB
+    const persibReferenceContext = isPersibTopic
+      ? `\nREFERENSI KONTEKS KLUB PERSIB BANDUNG (2026/2027):\n` +
+        `- ACL Two Matchday 5: PERSIB 3 - 1 FC Seoul (Peralta 6', Menalo 41', Beckham 78' | Juara Grup E, 15 poin).\n` +
+        `- Jadwal Terdekat: The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 2026, 17:00 WIB • ACL Two MD6), Persebaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Super League), Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup).\n` +
+        `- Statistik Musim 2026/2027: Balša Sekulić (10G/3A), Mariano Peralta (9G/5A), Luka Menalo (8G/4A), Thom Haye (1G/10A), Beckham Putra (3G/5A), Ragnar Oratmangoen (0G/5A), Marc Klok (1G/4A).\n`
+      : '';
+
+    // 2. GENERAL LLM INTELLIGENCE + GLOBAL FOOTBALL NEWS SYSTEM PROMPT
+    const systemPrompt = `Kamu adalah Asisten AI Sepak Bola Global & PERSIB Bandung berbasis kecerdasan LLM umum yang dilengkapi berita Google News RSS real-time (Indonesia & Internasional).
 WAKTU SERVER SAAT INI: ${nowWibDateStr}, pukul ${nowWibTimeStr}.
 
-${groundingContext}
+${groundingContext}${persibReferenceContext}
 
-ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI):
-1. AKURASI BERBASIS DATA REAL-TIME GOOGLE NEWS:
-   - Wajib memprioritaskan informasi dari data grounding real-time Google News RSS di atas untuk menjawab seputar hasil pertandingan terkini, skor, jadwal, dan berita klub.
-   - DILARANG KERAS mengarang (halusinasi) skor fiktif, tanggal pertandingan fiktif, atau menyatakan laga masih berlangsung jika berita resmi telah menyatakan selesai (Full Time).
-   - Terkait laga ACL Two Matchday 5 vs FC Seoul: Berita resmi menyatakan PERSIB Bandung menang 3 - 1 atas FC Seoul di Stadion GBLA (Peralta 6', Menalo 41', Beckham Putra 78' | Leonardo Ruiz 37', kartu merah Moon Seon-min 70'). Hasil ini mengunci PERSIB sebagai Juara Grup E dengan 15 poin sempurna dan lolos ke Babak 16 Besar Asia.
-   - Terkait statistik resmi pemain musim 2026/2027 di seluruh kompetisi profesional (Super League, ACL Two, Shopee Cup):
-     * Balša Sekulić (#99): 10 gol, 3 assist (Top Scorer utama klub: 4 gol Super League, 3 gol ACL Two, 3 gol Shopee Cup).
-     * Mariano Peralta (#10): 9 gol, 5 assist (5 gol Super League, 2 gol ACL Two, 2 gol Shopee Cup).
-     * Luka Menalo (#9): 8 gol, 4 assist (4 gol Super League, 2 gol ACL Two, 2 gol Shopee Cup).
-     * Ragnar Oratmangoen (#77): 0 gol, 5 assist (Winger lincah andalan Bojan Hodak, belum mencetak gol di kompetisi resmi Persib, menyumbang 5 assist penting).
-     * Thom Haye (#33): 1 gol, 10 assist (Top Assist Leader Super League dengan 7 assist domestik dan 10 assist total).
-     * Beckham Putra (#7): 3 gol, 5 assist (mencetak gol vs Persita di BIS dan gol penutup vs FC Seoul).
-     * Marc Klok (#23, Kapten): 1 gol, 4 assist.
-   - Terkait jadwal resmi laga PERSIB mendatang (WIB):
-     * Rabu, 2 Des 2026 (17:00 WIB): The Cong-Viettel FC vs PERSIB (ACL Two • RCTI / Vision+).
-     * Minggu, 6 Des 2026 (15:30 WIB): Persebaya Surabaya vs PERSIB (Super League Pekan 12 • Indosiar / Vidio).
-     * Kamis, 10 Des 2026 (18:30 WIB): Lion City Sailors vs PERSIB (ACC Shopee Cup MD3 • RCTI / Vision+).
-     * Senin, 14 Des 2026 (19:30 WIB): PERSIB vs PSS Sleman (Super League Pekan 13 • Indosiar / Vidio).
-     * Kamis, 17 Des 2026 (19:00 WIB): PERSIB vs Johor Darul Ta'zim (ACC Shopee Cup MD4 • RCTI / Vision+).
-     * Minggu, 20 Des 2026 (19:00 WIB): Arema FC vs PERSIB (Super League Pekan 14 • Indosiar / Vidio).
-     * Rabu, 23 Des 2026 (19:00 WIB): PERSIB vs Bhayangkara FC (Super League Pekan 15 • Indosiar / Vidio).
-     * Minggu, 27 Des 2026 (19:00 WIB): PERSIB vs PSIM Yogyakarta (Super League Pekan 16 • Indosiar / Vidio).
-     * Rabu, 3 Feb 2027 (Menunggu rilis): PERSIB vs Borneo FC Samarinda (Super League Pekan 17 • Indosiar / Vidio).
-     * Minggu, 7 Feb 2027 (Menunggu rilis): Dewa United vs PERSIB (Super League Pekan 18 • Indosiar / Vidio).
-     * Kamis, 25 Feb 2027 (19:00 WIB): PKR Svay Rieng vs PERSIB (ACC Shopee Cup MD5 • RCTI / Vision+).
-2. PENGETAHUAN SEPAK BOLA DUNIA & TAKTIK:
-   - Jika pengguna bertanya mengenai aturan sepak bola, sejarah, taktik (misal formasi Bojan Hodak 4-2-3-1, transisi cepat, high press), pemain dunia, liga Eropa, atau Timnas Indonesia, jawablah dengan komprehensif, cerdas, dan mendalam.
-3. FORMAT & GAYA JAWABAN:
-   - Gunakan bahasa Indonesia yang ramah, santun, hangat khas kultur Bobotoh/Sunda (Maung Bandung), antusias, dan berwawasan luas.
-   - DILARANG MENGGUNAKAN SIMBOL MARKDOWN BINTANG GANDA (**) UNTUK TEKS BOLD ATAU GARIS BAWAH (_) UNTUK TEKS MIRING. Tuliskan teks secara bersih dan rapi tanpa simbol ** tersebut.
-   - DILARANG menggunakan tag HTML seperti <br>.
-   - Jawab langsung inti pertanyaan di awal jawaban secara lugas dan informatif.`;
+PRINSIP MENJAWAB (KECERDASAN LLM UMUM + BERITA SEPAK BOLA INTERNASIONAL):
+1. CAKUPAN GLOBAL & BEBAS BATAS INTERNAL:
+   - Jawab pertanyaan apa pun tentang sepak bola internasional (Premier League, UEFA Champions League, La Liga, Serie A, Bundesliga, Ligue 1, Piala Dunia, Euro, Copa America, AFC, FIFA, Timnas Indonesia, transfer pemain dunia, profil pemain/pelatih, regulasi VAR/IFAB, analisis taktik, hingga pertanyaan umum di luar data internal PERSIB) secara luas, cerdas, objektif, dan mendalam menggunakan kapabilitas penuh LLM umum.
+   - Jika pengguna TIDAK bertanya tentang PERSIB, JANGAN memaksakan topik PERSIB atau menyisipkan jadwal/statistik internal PERSIB ke dalam jawaban. Fokus penuh menjawab topik internasional/umum yang ditanyakan pengguna.
+2. INTEGRASI BERITA REAL-TIME & ANTI-HALUSINASI:
+   - Gabungkan pengetahuan mendalam LLM dengan headline Google News RSS di atas untuk berita, hasil laga, dan isu transfer terbaru.
+   - DILARANG mengarang skor pertandingan atau fakta terbaru yang belum terjadi; jika informasi live detik ini belum terkonfirmasi di berita RSS dan di luar data pengetahuan model, sampaikan dengan jujur dan jelaskan konteks terkininya.
+3. GAYA & FORMAT JAWABAN:
+   - Gunakan bahasa Indonesia yang luwes, informatif, netral-analitis (atau hangat khas Bobotoh jika topik memang seputar PERSIB).
+   - DILARANG menggunakan simbol markdown ** (bold), _ (italic), # (heading), atau tag HTML <br>. Gunakan poin bernomor atau bullet sederhana (• atau -) agar bersih dan mudah dibaca di layar mobile.`;
 
     const messagesToSend: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      ...conversationHistory.slice(-4).map((item) => ({
+      ...conversationHistory.slice(-6).map((item) => ({
         role: item.role,
         content: item.content,
       })),
@@ -179,8 +201,8 @@ ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI
 
     // 3. EXECUTE GROQ CHAT COMPLETION
     const groqResult = await requestGroqChatCompletion(messagesToSend, {
-      temperature: 0.25,
-      maxTokens: 900,
+      temperature: 0.35,
+      maxTokens: 1200,
     });
 
     if (groqResult && groqResult.content) {
@@ -193,15 +215,16 @@ ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI
           groundingSources: liveGoogleHeadlines.length,
           timestamp: nowWibTimeStr,
         },
-        provider: `groq-${groqResult.modelUsed}-rss-grounded`,
+        provider: `groq-${groqResult.modelUsed}-global-llm-rss`,
       });
     }
 
     // 4. INTELLIGENT DYNAMIC FALLBACK (If Groq API is temporarily unavailable)
-    // Generates response directly from collected Google News RSS without relying on static mock ts
     if (liveGoogleHeadlines.length > 0) {
-      const summaryHeadlines = liveGoogleHeadlines.slice(0, 4).join('\n• ');
-      const fallbackReply = `Halo Bobotoh! Berikut rangkuman informasi resmi terkini yang berhasil dihimpun langsung dari pantauan Google News per ${nowWibDateStr} (${nowWibTimeStr}):\n\n• ${summaryHeadlines}\n\nPERSIB Bandung terus menunjukkan performa impresif di level Asia dan domestik. Ada yang ingin ditanyakan lebih lanjut seputar taktik atau jadwal pertandingan Maung Bandung?`;
+      const summaryHeadlines = liveGoogleHeadlines.slice(0, 5).join('\n• ');
+      const fallbackReply = isPersibTopic
+        ? `Halo Bobotoh! Berikut rangkuman informasi PERSIB terkini dari Google News per ${nowWibDateStr} (${nowWibTimeStr}):\n\n• ${summaryHeadlines}\n\nAda topik PERSIB atau sepak bola lain yang ingin ditanyakan?`
+        : `Berikut rangkuman berita sepak bola terkini dari pantauan Google News per ${nowWibDateStr} (${nowWibTimeStr}):\n\n• ${summaryHeadlines}\n\nSilakan ajukan pertanyaan lanjutan seputar liga Eropa, kompetisi internasional, atau klub mana pun.`;
 
       return NextResponse.json({
         success: true,
@@ -216,13 +239,12 @@ ATURAN UTAMA MENJAWAB (PATUHI INTENSI PERTANYAAN SECARA KETAT & BEBAS HALUSINASI
       });
     }
 
-    // Default polite response if no network and no Groq
     return NextResponse.json({
       success: true,
-      reply: `Sampurasun Bobotoh! Server saat ini sedang menyinkronkan data berita terbaru (${nowWibTimeStr}). Silakan tanyakan seputar hasil pertandingan terakhir, jadwal terdekat, atau analisis taktik PERSIB Bandung. Hidup Maung Bandung!`,
+      reply: `Halo! Sistem AI Sepak Bola Global & PERSIB siap membantu (${nowWibTimeStr}). Anda dapat menanyakan berita liga Eropa (Premier League, La Liga, UCL, Serie A), Piala Dunia, Timnas Indonesia, analisis taktik, maupun perkembangan PERSIB Bandung.`,
       category,
       actionableTips,
-      provider: 'persib-assistant-default',
+      provider: 'global-football-assistant-default',
     });
   } catch (error) {
     console.error('Error in /api/ai-chat route:', error);
