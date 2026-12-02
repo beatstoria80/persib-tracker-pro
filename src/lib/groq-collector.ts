@@ -359,11 +359,16 @@ export async function fetchSerpApiLiveSports(
     : 0;
   const isToday = isFixtureTodayWib(heroMatch.date, nowDate);
   const isActiveMatchWindow =
-    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -10 && diffMinutes <= 155);
+    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -10 && diffMinutes <= 180);
+
+  // Strict live-only quota guard: never consume SerpApi quota outside the [-10m, +3h] match window
+  if (!isActiveMatchWindow) {
+    return null;
+  }
 
   if (cachedSerpApiSnapshot && cachedSerpApiSnapshot.matchId === heroMatch.id) {
     const ttl =
-      cachedSerpApiSnapshot.status === 'FINISHED' || !isActiveMatchWindow
+      cachedSerpApiSnapshot.status === 'FINISHED'
         ? SERPAPI_IDLE_TTL_MS
         : SERPAPI_LIVE_TTL_MS;
     if (Date.now() - cachedSerpApiSnapshot.timestamp < ttl) {
