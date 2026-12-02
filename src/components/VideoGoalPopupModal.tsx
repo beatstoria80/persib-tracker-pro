@@ -16,12 +16,14 @@ import {
   Check,
   RotateCcw,
   SlidersHorizontal,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 const SIZE_CLASS_MAP: Record<VideoPopupSize, string> = {
   compact: 'max-w-[350px]',
   standard: 'max-w-[400px]',
-  cinema: 'max-w-lg',
+  cinema: 'max-w-[96vw] sm:max-w-3xl',
 };
 
 const POSITION_CONTAINER_MAP: Record<VideoPopupPosition, string> = {
@@ -395,16 +397,17 @@ export function VideoGoalPopupModal() {
               </div>
             )}
 
-            {/* Embedded Video Player (Strictly In-Popup, Never Navigates Away) */}
+                {/* Embedded Video Player (Strictly In-Popup, Never Navigates Away, Fullscreen Enabled) */}
             <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
               {activeGoalVideo.videoType === 'youtube' && activeGoalVideo.youtubeId ? (
                 <iframe
                   key={`${activeGoalVideo.youtubeId}-${videoPopupConfig.autoplay}-${videoPopupConfig.mutedOnOpen}`}
                   src={`https://www.youtube-nocookie.com/embed/${activeGoalVideo.youtubeId}?autoplay=${
                     videoPopupConfig.autoplay ? 1 : 0
-                  }&mute=${videoPopupConfig.mutedOnOpen ? 1 : 0}&rel=0&modestbranding=1&playsinline=1&fs=0`}
+                  }&mute=${videoPopupConfig.mutedOnOpen ? 1 : 0}&rel=0&modestbranding=1&playsinline=1`}
                   title={activeGoalVideo.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                  allowFullScreen
                   className="w-full h-full border-0 select-none"
                 />
               ) : activeGoalVideo.videoUrl ? (
@@ -458,6 +461,33 @@ export function VideoGoalPopupModal() {
                 </span>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateVideoPopupConfig({
+                        windowSize:
+                          videoPopupConfig.windowSize === 'cinema' ? 'standard' : 'cinema',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 transition-all active:scale-95 cursor-pointer"
+                    title={
+                      videoPopupConfig.windowSize === 'cinema'
+                        ? 'Kembalikan ke ukuran standar'
+                        : 'Perlebar jendela pop-up video'
+                    }
+                  >
+                    {videoPopupConfig.windowSize === 'cinema' ? (
+                      <>
+                        <Minimize2 className="w-3 h-3" />
+                        <span>Standar</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-3 h-3" />
+                        <span>Perlebar</span>
+                      </>
+                    )}
+                  </button>
                   {activeGoalVideo.externalHighlightUrl && (
                     <button
                       type="button"
