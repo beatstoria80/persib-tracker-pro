@@ -190,7 +190,7 @@ Pertandingan Hari Ini:
 Kesiapan Tim & Mentalitas Skuad:
 1. Moral Juara Tertinggi: PERSIB berbekal rekor sempurna di Asia (4 laga, 4 menang, 12 poin) dan kemenangan bersejarah 0-1 di Seoul World Cup Stadium pada Matchday 2 berkat gol Balša Sekulić. Tren kemenangan comeback heroik 2-1 atas Bali United di liga domestik semakin mempertebal kepercayaan diri Maung Bandung.
 2. Status Pemain & Disiplin (Penting):
-- Mariano Peralta: 100% sah dan bugar bermain sejak menit awal sebagai starter di laga Asia malam ini. Sanksi kartu merah langsung Peralta hanya berlaku di kompetisi domestik (Super League Pekan 11 vs Persita), sehingga tidak memengaruhi keabsahannya di ajang resmi AFC.
+- Mariano Peralta: 100% sah dan bugar bermain sejak menit awal sebagai starter di kompetisi Asia (ACL Two & Shopee Cup). Sanksi kartu merah langsung plus putusan tambahan Komdis PSSI berlaku 3 laga beruntun di kompetisi domestik (Super League Pekan 11 vs Persita, Pekan 12 vs Persebaya, dan Pekan 13 vs PSS Sleman), sebelum kembali tampil di Pekan 14 vs Arema FC.
 - Pilar Inti Siap Tempur: Thom Haye (jenderal lapangan tengah), Sandy Walsh (palang pintu tangguh), Balša Sekulić, Luka Menalo, Patricio Matricardi, dan kiper Teja Paku Alam dalam kondisi fisik 100% prima.
 3. Strategi & Skema Taktik Bojan Hodak:
 Pelatih Bojan Hodak menurunkan formasi 4-2-3-1 dengan penguasaan lini tengah agresif melalui duet Thom Haye dan Marc Klok, transisi kilat counter-attack, serta eksploitasi koridor sayap oleh Mariano Peralta dan Luka Menalo untuk memanjakan Balša Sekulić di kotak penalti lawan.
@@ -239,13 +239,17 @@ PERSIB bertekad mengunci kemenangan ke-5 berturut-turut untuk menyapu bersih rek
 1. Kronologi Kartu Merah:
 Mariano Peralta menerima kartu merah langsung pada menit ke-86 saat laga dramatis Pekan 10 Super League vs Bali United di Stadion GBLA usai mencetak gol penyama kedudukan di menit 79.
 
-2. Konsekuensi di Super League (Liga Domestik):
-• Status: Terkena sanksi larangan bertanding pada laga Super League Pekan 11 kontra Persita Tangerang (Minggu, 29 November 2026).
-• Opsi Klausul Denda: Berdasarkan regulasi Komite Disiplin PSSI, sanksi dapat diselesaikan melalui opsi denda disiplin sebesar Rp 10.000.000 jika diselesaikan oleh pihak klub.
+2. Konsekuensi di Super League (Liga Domestik - Putusan Resmi Komdis PSSI):
+• Status: Terkena total sanksi larangan bermain 3 pertandingan beruntun di Super League 2026/2027 (1 laga otomatis kartu merah + 2 laga hukuman tambahan Komdis PSSI):
+  1. Pekan 11 vs Persita Tangerang (29 Nov 2026) — ABSEN
+  2. Pekan 12 vs Persebaya Surabaya (6 Des 2026) — ABSEN
+  3. Pekan 13 vs PSS Sleman (14 Des 2026) — ABSEN
+• Denda Disiplin: Komdis PSSI menjatuhkan denda sebesar Rp 10.000.000 atas pelanggaran tersebut.
+• Jadwal Kembali di Liga: Sah bermain kembali mulai Pekan 14 kontra Arema FC (20 Des 2026).
 
 3. Konsekuensi di Ajang Asia (ACL Two & Shopee Cup):
 • Status: 100% SAH DAN BEBAS BERMAIN SEJAK MENIT AWAL!
-• Regulasi: Yurisdiksi sanksi kartu merah PSSI di liga domestik terpisah dari regulasi kompetisi AFC (Asian Football Confederation) dan AFF. Oleh karena itu, Peralta bebas tampil penuh membela PERSIB di laga Matchday 5 ACL Two vs FC Seoul malam ini serta Shopee Cup.`;
+• Regulasi: Yurisdiksi sanksi kartu merah & Komdis PSSI di liga domestik terpisah dari regulasi kompetisi AFC (ACL Two) dan AFF (Shopee Cup). Peralta tetap sah membela PERSIB di kompetisi antarklub Asia & ASEAN.`;
       }
 
       return {
@@ -255,9 +259,9 @@ Mariano Peralta menerima kartu merah langsung pada menit ke-86 saat laga dramati
         timestamp: timeStr,
         category: 'squad',
         actionableTips: [
-          'Sanksi kartu merah Peralta hanya berlaku di kompetisi domestik PSSI (Pekan 11 vs Persita).',
-          'Untuk kompetisi internasional (ACL Two vs FC Seoul malam ini), Peralta 100% sah bermain.',
-          'Manajemen PERSIB sedang mengevaluasi opsi pembayaran denda Komdis PSSI Rp 10 Juta untuk Pekan 11.'
+          'Sanksi Peralta di Super League berlaku 3 laga beruntun: Pekan 11 (Persita), Pekan 12 (Persebaya), dan Pekan 13 (PSS Sleman).',
+          'Di ajang ACL Two dan Shopee Cup, Peralta 100% sah bermain karena beda yurisdiksi kompetisi.',
+          'Peralta baru bisa kembali memperkuat PERSIB di BRI Super League pada Pekan 14 kontra Arema FC (20 Des 2026).'
         ],
         metricsContext: defaultMetrics,
       };
@@ -414,7 +418,7 @@ Koleksi 19 poin menempatkan PERSIB di posisi 4 klasemen sementara Super League 2
 
 🎯 Misi Taktikal Bojan Hodak:
 1. Lanjutkan Tren Kemenangan: Mengamankan 3 poin tandang demi terus menekan Persija (22 poin), Dewa United (20 poin), dan Bali United (19 poin).
-2. Kesiapan Skuad: Balša Sekulić, Luka Menalo, Thom Haye, Sandy Walsh, dan Teja Paku Alam dalam kondisi bugar 100% (Peralta absen suspensi kartu merah di liga domestik).
+2. Kesiapan Skuad: Balša Sekulić, Luka Menalo, Beckham Putra, Thom Haye, Sandy Walsh, dan Teja Paku Alam siap tempur (Mariano Peralta absen 3 laga Super League akibat sanksi kartu merah + Komdis PSSI di Pekan 11, 12, & 13).
 3. Fokus Lanjutan: Usai Pekan 11, Maung Bandung akan melakoni Super Big Match Pekan 12 kontra Persebaya (6 Des 2026) dan lawatan Shopee Cup ke markas Lion City Sailors (10 Des 2026).`;
       }
 

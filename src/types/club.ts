@@ -15,6 +15,7 @@ export interface PlayerDisciplinary {
   suspensionNotice?: string;
   fineAmount?: string;
   suspendedCompetitions?: string[];
+  suspendedFixtureIds?: string[];
   eligibleCompetitions?: string[];
 }
 

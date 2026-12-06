@@ -1632,6 +1632,144 @@ export function computeDynamicTopScorers(
   return dynamicScorers;
 }
 
+export interface PlayerFixtureAvailability {
+  eligible: boolean;
+  status: 'cleared' | 'red_card_suspended' | 'yellow_card_accumulation' | 'injured';
+  badgeText?: string;
+  reason?: string;
+}
+
+/**
+ * Menentukan kelayakan & status disiplin pemain secara spesifik per pertandingan
+ * (fixture-aware), sehingga sanksi kartu merah / Komdis PSSI hanya memblokir
+ * laga-laga yang memang masuk masa skorsing pada kompetisi terkait.
+ */
+export function getPlayerFixtureAvailability(
+  player: Player,
+  fixture: MatchFixture | undefined,
+  allFixtures: MatchFixture[]
+): PlayerFixtureAvailability {
+  if (!fixture) {
+    return { eligible: true, status: 'cleared' };
+  }
+
+  const sameTournamentMatches = allFixtures
+    .filter(
+      (f) =>
+        f.tournamentKey === fixture.tournamentKey &&
+        (f.homeTeam.includes('PERSIB') || f.awayTeam.includes('PERSIB'))
+    )
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
+      return da - db;
+    });
+
+  const currentIdx = sameTournamentMatches.findIndex((f) => f.id === fixture.id);
+  const disc = player.disciplinary;
+  const suspendedIds = disc?.suspendedFixtureIds ?? [];
+
+  // 1. Cek daftar laga skorsing eksplisit pada profil disiplin pemain
+  if (suspendedIds.includes(fixture.id)) {
+    return {
+      eligible: false,
+      status: disc?.status || 'red_card_suspended',
+      badgeText: disc?.badgeText || '🟥 Skorsing Resmi Laga Ini',
+      reason:
+        disc?.suspensionNotice ||
+        disc?.effectNotice ||
+        `Absen skorsing resmi pada ${fixture.roundOrWeek}`,
+    };
+  }
+
+  // 2. Deteksi otonom kartu merah dari laga sebelumnya (N-1) di kompetisi yang sama
+  if (currentIdx > 0) {
+    const prevMatch = sameTournamentMatches[currentIdx - 1];
+    const persibSide = prevMatch.homeTeam.includes('PERSIB') ? 'home' : 'away';
+    const playerLastToken = player.name.split(' ').slice(-1)[0].toLowerCase();
+    const prevRedCard = (prevMatch.detailedEvents || []).find((ev) => {
+      if (ev.team !== persibSide) return false;
+      const evDetail = `${ev.detail || ''} ${ev.player || ''}`.toLowerCase();
+      const isRed =
+        ev.type === 'red_card' ||
+        (ev.type === 'yellow_card' &&
+          (evDetail.includes('merah') || evDetail.includes('kedua') || evDetail.includes('red')));
+      if (!isRed) return false;
+      const matchesPlayer =
+        ev.player.toLowerCase().includes(player.name.toLowerCase()) ||
+        (playerLastToken.length >= 4 && ev.player.toLowerCase().includes(playerLastToken));
+      return matchesPlayer;
+    });
+
+    // Hindari memicu kartu merah P10 secara berulang jika daftar Komdis sudah menangani rentang skorsingnya
+    if (prevRedCard && suspendedIds.length === 0) {
+      return {
+        eligible: false,
+        status: 'red_card_suspended',
+        badgeText: `🟥 Skorsing Kartu Merah (${prevMatch.roundOrWeek})`,
+        reason: `Terkena kartu merah pada ${prevMatch.roundOrWeek} vs ${
+          persibSide === 'home' ? prevMatch.awayTeam : prevMatch.homeTeam
+        }`,
+      };
+    }
+  }
+
+  // 3. Cek cedera aktif hanya untuk laga yang sedang/akan berlangsung (bukan arsip laga lama yang sudah selesai)
+  if (player.fitness.status === 'cedera' && fixture.status !== 'FINISHED') {
+    return {
+      eligible: false,
+      status: 'injured',
+      badgeText: '🏥 Cedera',
+      reason: player.fitness.injuryType || player.fitness.notes || 'Sedang dalam pemulihan cedera',
+    };
+  }
+
+  // 4. Tentukan lencana informasi tambahan jika pemain punya catatan disiplin tetapi SAH bermain pada laga ini
+  if (disc && disc.status === 'red_card_suspended') {
+    const suspendedIndices = suspendedIds
+      .map((id) => sameTournamentMatches.findIndex((f) => f.id === id))
+      .filter((idx) => idx >= 0);
+
+    if (disc.eligibleCompetitions?.includes(fixture.tournamentKey)) {
+      return {
+        eligible: true,
+        status: 'cleared',
+        badgeText:
+          fixture.tournamentKey === 'acl2'
+            ? '✅ Sah Tampil Asia (ACL Two)'
+            : '✅ Sah Tampil ASEAN (Shopee Cup)',
+      };
+    }
+
+    if (
+      suspendedIndices.length > 0 &&
+      currentIdx > Math.max(...suspendedIndices)
+    ) {
+      return {
+        eligible: true,
+        status: 'cleared',
+        badgeText: '✅ Bebas Skorsing (Aktif)',
+      };
+    }
+
+    // Untuk laga Pekan 1-10 sebelum skorsing dimulai, jangan tampilkan lencana skorsing masa depan
+    return { eligible: true, status: 'cleared' };
+  }
+
+  if (disc && disc.status === 'yellow_card_accumulation') {
+    if (fixture.tournamentKey === 'liga1') {
+      return {
+        eligible: true,
+        status: 'yellow_card_accumulation',
+        badgeText: disc.badgeText,
+      };
+    }
+    return { eligible: true, status: 'cleared' };
+  }
+
+  return { eligible: true, status: 'cleared' };
+}
+
 /**
  * Menghitung statistik profil pemain secara dinamis real live untuk seluruh kompetisi
  * resmi musim 2026/2027 (BRI Super League, AFC Champions League Two, Shopee Cup ASEAN).
@@ -1640,7 +1778,9 @@ export function computeDynamicTopScorers(
 export function computeDynamicPlayerStats(
   basePlayers: Player[],
   fixtures: MatchFixture[],
-  dynamicTopScorers: Record<'liga1' | 'acl2' | 'shopee', TopScorerEntry[]>
+  dynamicTopScorers: Record<'liga1' | 'acl2' | 'shopee', TopScorerEntry[]>,
+  rssHeadlines: string[] = [],
+  activeMatchFixtureId?: string
 ): Player[] {
   const cloned: Player[] = JSON.parse(JSON.stringify(basePlayers));
 
@@ -1660,11 +1800,42 @@ export function computeDynamicPlayerStats(
   ).length;
   const countShopee = Math.max(2, finishedShopee);
 
+  // Deteksi otonom absen/skorsing terbaru dari Google News RSS untuk laga aktif hari ini
+  const combinedRssText = rssHeadlines.join(' . ');
+
   // Helper untuk mengekstrak statistik dari Top Scorer
   const findEntry = (list: TopScorerEntry[], id: string, name: string) =>
     list.find((sc) => sc.isPersib && (sc.playerId === id || name.toLowerCase().includes(sc.playerName.toLowerCase()) || sc.playerName.toLowerCase().includes(name.toLowerCase())));
 
   return cloned.map((player) => {
+    if (activeMatchFixtureId && combinedRssText.length > 0) {
+      const surname = player.name.split(' ').slice(-1)[0];
+      if (surname.length >= 4) {
+        const safeName = surname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const absenPattern = new RegExp(
+          `${safeName}[^.!?\n]{0,45}\\b(absen|skorsing|dilarang bermain|kartu merah|akumulasi kartu|komdis|dipastikan menepi)\\b`,
+          'i'
+        );
+        if (absenPattern.test(combinedRssText)) {
+          const existingIds = player.disciplinary?.suspendedFixtureIds ?? [];
+          if (!existingIds.includes(activeMatchFixtureId)) {
+            player.disciplinary = {
+              status: player.disciplinary?.status || 'red_card_suspended',
+              badgeText: player.disciplinary?.badgeText || '🟥 Absen Terdeteksi Berita Pra-Laga',
+              effectNotice:
+                player.disciplinary?.effectNotice ||
+                `Terdeteksi laporan absen/skorsing pada berita pra-laga resmi.`,
+              suspensionNotice:
+                player.disciplinary?.suspensionNotice || 'Absen / Skorsing Laga Terdekat',
+              fineAmount: player.disciplinary?.fineAmount,
+              suspendedCompetitions: player.disciplinary?.suspendedCompetitions || ['liga1'],
+              eligibleCompetitions: player.disciplinary?.eligibleCompetitions || ['acl2', 'shopee_cup'],
+              suspendedFixtureIds: [...existingIds, activeMatchFixtureId],
+            };
+          }
+        }
+      }
+    }
     const scLiga1 = findEntry(dynamicTopScorers.liga1, player.id, player.name);
     const scAcl = findEntry(dynamicTopScorers.acl2, player.id, player.name);
     const scShopee = findEntry(dynamicTopScorers.shopee, player.id, player.name);
@@ -2532,7 +2703,9 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
     players: computeDynamicPlayerStats(
       OFFICIAL_SQUAD_2026_2027,
       dynamicFixtures,
-      dynamicTopScorers
+      dynamicTopScorers,
+      liveGoogleHeadlines,
+      currentHeroMatch?.id
     ),
     squadMedical: {
       fitPlayersCount: OFFICIAL_SQUAD_2026_2027.filter((p: Player) => p.fitness.status === 'fit')

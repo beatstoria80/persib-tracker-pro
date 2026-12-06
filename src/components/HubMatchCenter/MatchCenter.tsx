@@ -46,7 +46,46 @@ import {
 } from '@/data/persib-data';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { ClubIntelligenceView } from './ClubIntelligenceView';
-import { isFixtureTodayWib, isFixtureInFuture, parseIndonesianFixtureDate } from '@/lib/groq';
+import {
+  isFixtureTodayWib,
+  isFixtureInFuture,
+  parseIndonesianFixtureDate,
+  getPlayerFixtureAvailability,
+  PlayerFixtureAvailability,
+} from '@/lib/groq';
+
+const DEFAULT_PERSIB_PITCH_LINEUP: TacticalPlayerPos[] = [
+  { id: 'p-gk', name: 'Teja Paku Alam', number: 14, x: 8, y: 50 },
+  { id: 'p-rb', name: 'Sandy Walsh', number: 6, x: 20, y: 82 },
+  { id: 'p-cb1', name: 'Patricio Matricardi', number: 4, x: 16, y: 62 },
+  { id: 'p-cb2', name: 'Gabriel Mutombo', number: 3, x: 16, y: 38 },
+  { id: 'p-lb', name: 'Eliano Reijnders', number: 2, x: 20, y: 18 },
+  { id: 'p-dm1', name: 'Thom Haye', number: 33, x: 30, y: 60 },
+  { id: 'p-dm2', name: 'Marc Klok', number: 23, x: 30, y: 40 },
+  { id: 'p-rw', name: 'Mariano Peralta', number: 10, x: 42, y: 82 },
+  { id: 'p-am', name: 'Luciano Guaycochea', number: 8, x: 40, y: 50 },
+  { id: 'p-lw', name: 'Luka Menalo', number: 9, x: 42, y: 18 },
+  { id: 'p-cf', name: 'Balša Sekulić', number: 99, x: 47, y: 50 },
+];
+
+function resolvePitchPositionsForFixture(
+  rawPositions: TacticalPlayerPos[] | undefined,
+  replacementsByNumber: Map<number, Player>
+): TacticalPlayerPos[] {
+  const base =
+    rawPositions && rawPositions.length > 0 ? rawPositions : DEFAULT_PERSIB_PITCH_LINEUP;
+  if (replacementsByNumber.size === 0) return base;
+  return base.map((pos) => {
+    const replacement = replacementsByNumber.get(pos.number);
+    if (!replacement) return pos;
+    return {
+      ...pos,
+      id: `${pos.id}-sub-${replacement.number}`,
+      name: replacement.name,
+      number: replacement.number,
+    };
+  });
+}
 
 function playerMatchesScorer(playerName: string, scorers: Set<string>): boolean {
   if (!playerName || scorers.size === 0) return false;
@@ -526,8 +565,101 @@ export function MatchCenter() {
     return filteredSchedule.slice(0, 6);
   }, [filteredSchedule, isScheduleMinimized, scheduleFilter, currentFixture.id]);
 
-  const startingXI: Player[] = players.filter((p: Player) => p.squadRole === 'starting');
-  const substitutes: Player[] = players.filter((p: Player) => p.squadRole === 'substitute');
+  const {
+    startingXI,
+    substitutes,
+    unavailablePlayers,
+    promotedStarterIds,
+    suspendedReplacementsMap,
+    availabilityById,
+  } = useMemo(() => {
+    const baseStarters = players.filter((p: Player) => p.squadRole === 'starting');
+    const baseSubs = players.filter((p: Player) => p.squadRole === 'substitute');
+    const baseReserves = players.filter(
+      (p: Player) => p.squadRole !== 'starting' && p.squadRole !== 'substitute'
+    );
+
+    const avMap = new Map<string, PlayerFixtureAvailability>();
+    for (const p of players) {
+      avMap.set(p.id, getPlayerFixtureAvailability(p, currentFixture, fixtures));
+    }
+
+    const unavailable: Array<{
+      player: Player;
+      reason: string;
+      badgeText: string;
+    }> = [];
+    const eligibleStarters: Player[] = [];
+    const suspendedStarters: Player[] = [];
+
+    for (const p of baseStarters) {
+      const avail = avMap.get(p.id);
+      if (avail && !avail.eligible) {
+        unavailable.push({
+          player: p,
+          reason: avail.reason || 'Absen / Skorsing Resmi Laga Ini',
+          badgeText: avail.badgeText || '🟥 Skorsing Resmi',
+        });
+        suspendedStarters.push(p);
+      } else {
+        eligibleStarters.push(p);
+      }
+    }
+
+    const eligibleSubsPool: Player[] = [];
+    for (const p of baseSubs) {
+      const avail = avMap.get(p.id);
+      if (avail && !avail.eligible) {
+        unavailable.push({
+          player: p,
+          reason: avail.reason || 'Absen / Skorsing Resmi Laga Ini',
+          badgeText: avail.badgeText || '🟥 Skorsing Resmi',
+        });
+      } else {
+        eligibleSubsPool.push(p);
+      }
+    }
+
+    const replacementMap = new Map<number, Player>();
+    const usedSubIds = new Set<string>();
+    const promotedIds = new Set<string>();
+
+    for (const missingStarter of suspendedStarters) {
+      const candidate =
+        eligibleSubsPool.find(
+          (sub) =>
+            !usedSubIds.has(sub.id) &&
+            sub.position === missingStarter.position &&
+            sub.id.includes('beckham')
+        ) ||
+        eligibleSubsPool.find(
+          (sub) => !usedSubIds.has(sub.id) && sub.position === missingStarter.position
+        ) ||
+        eligibleSubsPool.find((sub) => !usedSubIds.has(sub.id) && sub.position !== 'GK') ||
+        baseReserves.find((res) => {
+          const av = avMap.get(res.id);
+          return (!av || av.eligible) && res.position === missingStarter.position;
+        });
+
+      if (candidate) {
+        usedSubIds.add(candidate.id);
+        promotedIds.add(candidate.id);
+        eligibleStarters.push(candidate);
+        replacementMap.set(missingStarter.number, candidate);
+      }
+    }
+
+    const remainingSubs = eligibleSubsPool.filter((p) => !usedSubIds.has(p.id));
+
+    return {
+      startingXI: eligibleStarters,
+      substitutes: remainingSubs,
+      unavailablePlayers: unavailable,
+      promotedStarterIds: promotedIds,
+      suspendedReplacementsMap: replacementMap,
+      availabilityById: avMap,
+    };
+  }, [players, currentFixture, fixtures]);
   const persibStanding = liga1Standings.find((r) => r.isPersib || r.team.toLowerCase().includes('persib'));
   const persibAclTeam = aclStandings.find((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
   const persibShopeeTeam = shopeeCupStandings.find((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
@@ -1797,61 +1929,115 @@ export function MatchCenter() {
                         {/* Persib Starting XI */}
                         <div>
                           <div className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase mb-2 flex items-center justify-between">
-                            <span>Starting XI ({startingXI.length} Pemain)</span>
-                            <span className="text-emerald-500">100% Siap Tempur</span>
+                            <span>Starting XI ({startingXI.length} Pemain Sah)</span>
+                            <span className="text-emerald-500">100% Layak Tampil</span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {startingXI.map((player) => (
-                              <div
-                                key={player.id}
-                                onClick={() => setSelectedPlayer(player)}
-                                className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer active:scale-[0.98] transition-all ${
-                                  isPro
-                                    ? 'bg-slate-900/60 border-slate-800 hover:border-cyan-400/50'
-                                    : 'bg-white border-slate-200 hover:border-blue-600 shadow-xs'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <PlayerAvatar
-                                    name={player.name}
-                                    avatarUrl={player.avatarUrl}
-                                    number={player.number}
-                                    position={player.position}
-                                    size="sm"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-black truncate">{player.name}</div>
-                                    <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
-                                      <span className="font-mono font-bold text-blue-600 dark:text-cyan-400">{player.position}</span>
-                                      <span>•</span>
-                                      <span>{player.marketValue}</span>
-                                    </div>
-                                    {player.disciplinary && player.disciplinary.status !== 'cleared' && (
-                                      <div className="mt-1">
-                                        <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold font-mono tracking-tight ${
-                                          player.disciplinary.status === 'red_card_suspended'
-                                            ? activeTournament === 'liga1'
-                                              ? 'bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30'
-                                              : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                        }`}>
-                                          {player.disciplinary.status === 'red_card_suspended'
-                                            ? activeTournament === 'liga1'
-                                              ? '🟥 Sanksi KM (Absen P11 / Opsi Denda)'
-                                              : '✅ Sah Tampil Asia (ACL Two)'
-                                            : player.disciplinary.badgeText}
-                                        </span>
+                            {startingXI.map((player) => {
+                              const fixtureAvail = availabilityById.get(player.id);
+                              const isPromotedReplacement = promotedStarterIds.has(player.id);
+                              return (
+                                <div
+                                  key={player.id}
+                                  onClick={() => setSelectedPlayer(player)}
+                                  className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer active:scale-[0.98] transition-all ${
+                                    isPro
+                                      ? 'bg-slate-900/60 border-slate-800 hover:border-cyan-400/50'
+                                      : 'bg-white border-slate-200 hover:border-blue-600 shadow-xs'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <PlayerAvatar
+                                      name={player.name}
+                                      avatarUrl={player.avatarUrl}
+                                      number={player.number}
+                                      position={player.position}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-black truncate">{player.name}</div>
+                                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
+                                        <span className="font-mono font-bold text-blue-600 dark:text-cyan-400">{player.position}</span>
+                                        <span>•</span>
+                                        <span>{player.marketValue}</span>
                                       </div>
-                                    )}
+                                      {isPromotedReplacement && (
+                                        <div className="mt-1">
+                                          <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold font-mono tracking-tight bg-blue-500/15 text-blue-600 dark:text-cyan-300 border border-blue-500/30">
+                                            ⚡ Starter Pengganti Skorsing
+                                          </span>
+                                        </div>
+                                      )}
+                                      {!isPromotedReplacement && fixtureAvail?.badgeText && (
+                                        <div className="mt-1">
+                                          <span
+                                            className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold font-mono tracking-tight ${
+                                              fixtureAvail.status === 'yellow_card_accumulation'
+                                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                                : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                            }`}
+                                          >
+                                            {fixtureAvail.badgeText}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
+                                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-cyan-300 shrink-0">
+                                    #{player.number}
+                                  </span>
                                 </div>
-                                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-cyan-300 shrink-0">
-                                  #{player.number}
-                                </span>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
+
+                        {/* Persib Suspended / Unavailable Players for This Fixture */}
+                        {unavailablePlayers.length > 0 && (
+                          <div className="pt-2 border-t border-red-200/70 dark:border-red-900/40">
+                            <div className="text-[10px] font-mono font-bold text-red-600 dark:text-red-400 uppercase mb-2 flex items-center justify-between">
+                              <span>⛔ Absen / Skorsing Laga Ini ({unavailablePlayers.length} Pemain)</span>
+                              <span>Regulasi Kompetisi Aktif</span>
+                            </div>
+                            <div className="grid grid-cols-1 gap-2">
+                              {unavailablePlayers.map(({ player, reason, badgeText }) => (
+                                <div
+                                  key={`unavail-${player.id}`}
+                                  onClick={() => setSelectedPlayer(player)}
+                                  className="flex items-start justify-between gap-2.5 p-2.5 rounded-xl border border-red-500/35 bg-red-500/5 dark:bg-red-950/25 cursor-pointer hover:border-red-500/60 transition-all"
+                                >
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <div className="opacity-70 grayscale shrink-0">
+                                      <PlayerAvatar
+                                        name={player.name}
+                                        avatarUrl={player.avatarUrl}
+                                        number={player.number}
+                                        position={player.position}
+                                        size="xs"
+                                      />
+                                    </div>
+                                    <div className="min-w-0 space-y-1">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-xs font-black text-red-700 dark:text-red-300 line-through decoration-red-500/60">
+                                          {player.name}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono bg-red-500/15 text-red-600 dark:text-red-300 border border-red-500/30">
+                                          {badgeText}
+                                        </span>
+                                      </div>
+                                      <p className="text-[10px] leading-snug text-slate-600 dark:text-slate-300">
+                                        {reason}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-300 shrink-0">
+                                    #{player.number}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Persib Substitutes */}
                         {substitutes.length > 0 && (
@@ -2155,21 +2341,9 @@ export function MatchCenter() {
 
                       {/* Persib XI on lower half (bottom: 6% to 46%) */}
                       {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
-                        (currentTacticalPhase.playerPositions && currentTacticalPhase.playerPositions.length > 0
-                          ? currentTacticalPhase.playerPositions
-                          : [
-                              { id: 'p-gk', name: 'Teja Paku Alam', number: 14, role: 'GK', x: 8, y: 50 },
-                              { id: 'p-rb', name: 'Sandy Walsh', number: 6, role: 'RB', x: 20, y: 82 },
-                              { id: 'p-cb1', name: 'Patricio Matricardi', number: 4, role: 'CB', x: 16, y: 62 },
-                              { id: 'p-cb2', name: 'Gabriel Mutombo', number: 3, role: 'CB', x: 16, y: 38 },
-                              { id: 'p-lb', name: 'Eliano Reijnders', number: 2, role: 'LB', x: 20, y: 18 },
-                              { id: 'p-dm1', name: 'Thom Haye', number: 33, role: 'DM', x: 30, y: 60 },
-                              { id: 'p-dm2', name: 'Marc Klok', number: 23, role: 'DM', x: 30, y: 40 },
-                              { id: 'p-rw', name: 'Mariano Peralta', number: 10, role: 'RW', x: 42, y: 82 },
-                              { id: 'p-am', name: 'Luciano Guaycochea', number: 8, role: 'AM', x: 40, y: 50 },
-                              { id: 'p-lw', name: 'Luka Menalo', number: 9, role: 'LW', x: 42, y: 18 },
-                              { id: 'p-cf', name: 'Balša Sekulić', number: 99, role: 'CF', x: 47, y: 50 },
-                            ]
+                        resolvePitchPositionsForFixture(
+                          currentTacticalPhase.playerPositions,
+                          suspendedReplacementsMap
                         ).map((pos) => {
                           const fullPlayer = players.find(
                             (p) => p.number === pos.number || p.name.toLowerCase().includes(pos.name.toLowerCase())
@@ -3765,21 +3939,9 @@ export function MatchCenter() {
 
               {/* Persib 11 Starting Players Position Nodes */}
               {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
-                (currentTacticalPhase.playerPositions && currentTacticalPhase.playerPositions.length > 0
-                  ? currentTacticalPhase.playerPositions
-                  : [
-                      { id: 'p-gk', name: 'Teja Paku Alam', number: 14, role: 'GK', x: 8, y: 50 },
-                      { id: 'p-rb', name: 'Sandy Walsh', number: 6, role: 'RB', x: 20, y: 82 },
-                      { id: 'p-cb1', name: 'Patricio Matricardi', number: 4, role: 'CB', x: 16, y: 62 },
-                      { id: 'p-cb2', name: 'Gabriel Mutombo', number: 3, role: 'CB', x: 16, y: 38 },
-                      { id: 'p-lb', name: 'Eliano Reijnders', number: 2, role: 'LB', x: 20, y: 18 },
-                      { id: 'p-dm1', name: 'Thom Haye', number: 33, role: 'DM', x: 30, y: 60 },
-                      { id: 'p-dm2', name: 'Marc Klok', number: 23, role: 'DM', x: 30, y: 40 },
-                      { id: 'p-rw', name: 'Mariano Peralta', number: 10, role: 'RW', x: 42, y: 82 },
-                      { id: 'p-am', name: 'Luciano Guaycochea', number: 8, role: 'AM', x: 40, y: 50 },
-                      { id: 'p-lw', name: 'Luka Menalo', number: 9, role: 'LW', x: 42, y: 18 },
-                      { id: 'p-cf', name: 'Balša Sekulić', number: 99, role: 'CF', x: 47, y: 50 },
-                    ]
+                resolvePitchPositionsForFixture(
+                  currentTacticalPhase.playerPositions,
+                  suspendedReplacementsMap
                 ).map((pos) => {
                   const fullPlayer = players.find(
                     (p) => p.number === pos.number || p.name.toLowerCase().includes(pos.name.toLowerCase())

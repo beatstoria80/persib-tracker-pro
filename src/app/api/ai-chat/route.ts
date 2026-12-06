@@ -168,8 +168,9 @@ export async function POST(req: NextRequest) {
     // Inject internal PERSIB reference ONLY when the user asks about PERSIB
     const persibReferenceContext = isPersibTopic
       ? `\nREFERENSI KONTEKS KLUB PERSIB BANDUNG (2026/2027):\n` +
-        `- ACL Two Matchday 5: PERSIB 3 - 1 FC Seoul (Peralta 6', Menalo 41', Beckham 78' | Juara Grup E, 15 poin).\n` +
-        `- Jadwal Terdekat: The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 2026, 17:00 WIB • ACL Two MD6), Persebaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Super League), Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup).\n` +
+        `- ACL Two Matchday 5 & 6: PERSIB 3 - 1 FC Seoul (MD5), The Cong-Viettel 0 - 1 PERSIB (MD6, gol Uilliam Barros 30' | Juara Grup E, 18 poin).\n` +
+        `- Jadwal Terdekat: Persebaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Super League P12), Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup MD3), PERSIB vs PSS Sleman (Senin, 14 Des 2026, 19:30 WIB • Super League P13).\n` +
+        `- Status Disiplin Skuad: Mariano Peralta (#10) menjalani skorsing 3 laga Super League dari Komdis PSSI + denda Rp 10 Juta (absen vs Persita P11, vs Persebaya P12, dan vs PSS Sleman P13; sah bermain kembali di Pekan 14 vs Arema FC serta sah di ACL Two & Shopee Cup).\n` +
         `- Statistik Musim 2026/2027: Balša Sekulić (10G/3A), Mariano Peralta (9G/5A), Luka Menalo (8G/4A), Thom Haye (1G/10A), Beckham Putra (3G/5A), Ragnar Oratmangoen (0G/5A), Marc Klok (1G/4A).\n`
       : '';
 
