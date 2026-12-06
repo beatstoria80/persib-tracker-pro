@@ -522,13 +522,13 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                         <Trophy className="w-3 h-3 text-amber-400 shrink-0" />
                         <span>ACL Two Grup E</span>
                       </div>
-                      <p className="text-[11px] font-bold">15 Poin (100% Win)</p>
+                      <p className="text-[11px] font-bold">18 Poin (Sapu Bersih 6/6)</p>
                       <p
                         className={`text-[10px] mt-0.5 ${
                           isPro ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        Lolos 16 Besar • MD6 vs The Cong-Viettel (Rabu 2 Des 17:00 WIB)
+                        Lolos 16 Besar • The Cong-Viettel 0-1 PERSIB (Uilliam Barros 30&apos;)
                       </p>
                     </div>
 

@@ -188,6 +188,102 @@ interface ClubTrackerContextType {
   setIsVideoPopupSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
+const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v1';
+
+/**
+ * Merges incoming dynamic fixtures with browser-persisted Free API snapshots so live & finished
+ * results collected during a match never vanish after serverless cold starts or browser reloads.
+ */
+function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
+  if (typeof window === 'undefined') return incoming;
+  let storedMap: Record<string, Partial<MatchFixture>> = {};
+  try {
+    const raw = localStorage.getItem(COLLECTED_FIXTURES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, Partial<MatchFixture>>;
+      if (parsed && typeof parsed === 'object') {
+        storedMap = parsed;
+      }
+    }
+  } catch {
+    storedMap = {};
+  }
+
+  const nextStored: Record<string, Partial<MatchFixture>> = { ...storedMap };
+  const merged = incoming.map((fix) => {
+    const saved = storedMap[fix.id];
+    const hasIncomingScore = typeof fix.homeScore === 'number' && typeof fix.awayScore === 'number';
+    const hasIncomingEvents = Boolean((fix.events && fix.events.length > 0) || (fix.detailedEvents && fix.detailedEvents.length > 0));
+
+    // If static/incoming fixture has complete data, persist it when LIVE or FINISHED
+    if ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) {
+      const incomingSum = (fix.homeScore ?? 0) + (fix.awayScore ?? 0);
+      const savedSum = (saved?.homeScore ?? 0) + (saved?.awayScore ?? 0);
+      const keepSaved =
+        saved &&
+        saved.status === 'FINISHED' &&
+        (fix.status !== 'FINISHED' || (incomingSum === 0 && savedSum > 0 && !hasIncomingEvents));
+
+      if (keepSaved && saved) {
+        return {
+          ...fix,
+          status: saved.status || fix.status,
+          homeScore: typeof saved.homeScore === 'number' ? saved.homeScore : fix.homeScore,
+          awayScore: typeof saved.awayScore === 'number' ? saved.awayScore : fix.awayScore,
+          time: saved.time || fix.time,
+          scorers: saved.scorers && saved.scorers.length > 0 ? saved.scorers : fix.scorers,
+          aggregateScore: saved.aggregateScore || fix.aggregateScore,
+          highlights: saved.highlights && saved.highlights.length > 0 ? saved.highlights : fix.highlights,
+          events: saved.events && saved.events.length > 0 ? saved.events : fix.events,
+          detailedEvents: saved.detailedEvents && saved.detailedEvents.length > 0 ? saved.detailedEvents : fix.detailedEvents,
+          statsSummary: saved.statsSummary || fix.statsSummary,
+        };
+      }
+
+      nextStored[fix.id] = {
+        status: fix.status,
+        homeScore: fix.homeScore,
+        awayScore: fix.awayScore,
+        time: fix.time,
+        scorers: fix.scorers,
+        aggregateScore: fix.aggregateScore,
+        highlights: fix.highlights,
+        events: fix.events,
+        detailedEvents: fix.detailedEvents,
+        statsSummary: fix.statsSummary,
+      };
+      return fix;
+    }
+
+    // If incoming is empty/missing score on a finished/past slot, restore saved snapshot if available
+    if (saved && (saved.status === 'FINISHED' || saved.status === 'LIVE')) {
+      return {
+        ...fix,
+        status: saved.status,
+        homeScore: typeof saved.homeScore === 'number' ? saved.homeScore : fix.homeScore,
+        awayScore: typeof saved.awayScore === 'number' ? saved.awayScore : fix.awayScore,
+        time: saved.time || fix.time,
+        scorers: saved.scorers || fix.scorers,
+        aggregateScore: saved.aggregateScore || fix.aggregateScore,
+        highlights: saved.highlights || fix.highlights,
+        events: saved.events || fix.events,
+        detailedEvents: saved.detailedEvents || fix.detailedEvents,
+        statsSummary: saved.statsSummary || fix.statsSummary,
+      };
+    }
+
+    return fix;
+  });
+
+  try {
+    localStorage.setItem(COLLECTED_FIXTURES_STORAGE_KEY, JSON.stringify(nextStored));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return merged;
+}
+
 const ClubTrackerContext = createContext<ClubTrackerContextType | undefined>(undefined);
 
 export function ClubTrackerProvider({ children }: { children: ReactNode }) {
@@ -199,7 +295,9 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
     computeDynamicPlayerStats(OFFICIAL_SQUAD_2026_2027, VERIFIED_FIXTURES_2026_2027, TOP_SCORERS_2026_2027)
   );
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
-  const [fixtures, setFixtures] = useState<MatchFixture[]>(VERIFIED_FIXTURES_2026_2027);
+  const [fixtures, setFixtures] = useState<MatchFixture[]>(() =>
+    mergeAndPersistFixtures(VERIFIED_FIXTURES_2026_2027)
+  );
   const [liga1Standings, setLiga1Standings] = useState<LeagueStandingRow[]>(BRI_LIGA_1_STANDINGS_2026_2027);
   const [aclStandings, setAclStandings] = useState<GroupTeam[]>(ACL_GROUP_STANDINGS_2026_2027);
   const [shopeeCupStandings, setShopeeCupStandings] = useState<GroupTeam[]>(SHOPEE_CUP_STANDINGS_2026_2027);
@@ -249,7 +347,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const [isGroqSyncing, setIsGroqSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('Live Synced');
   const [groqBulletin, setGroqBulletin] = useState<string>(
-    '⭐ [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna lolos 16 Besar Asia! Jadwal MD6: The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 17:00 WIB • RCTI / Vision+). 🇮🇩 [BRI SUPER LEAGUE] Peringkat 4 (19 Poin). Jadwal Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 15:30 WIB • Indosiar / Vidio). 🌏 [SHOPEE CUP ASEAN] Puncak Grup B (6 Poin, SG +8), bersiap tandang ke Lion City Sailors (Kamis, 10 Des 18:30 WIB • RCTI / Vision+).'
+    '⭐ [ACL TWO GRUP E] SAPU BERSIH 18 POIN! The Cong-Viettel 0-1 PERSIB (Gol Uilliam Barros 30\'), Juara Grup E tak terkalahkan lolos 16 Besar Asia! 🇮🇩 [BRI SUPER LEAGUE HARI INI] Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 15:30 WIB • Gelora Bung Tomo • Live Indosiar / Vidio). 🌏 [SHOPEE CUP ASEAN] Puncak Grup B (6 Poin, SG +8), next vs Lion City Sailors (10 Des 18:30 WIB).'
   );
   const [multiCompetitionFeeds, setMultiCompetitionFeeds] = useState<FeedNewsItem[]>(() => {
     if (typeof window !== 'undefined') {
@@ -339,9 +437,9 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
             setTopScorers(payload.topScorers);
           }
 
-          // 2. Sinkronisasi Jadwal & Hasil Pertandingan (tanpa mengubah tab kompetisi pilihan pengguna)
+          // 2. Sinkronisasi Jadwal & Hasil Pertandingan dengan Client Persistence Shield
           if (payload.fixtures && Array.isArray(payload.fixtures)) {
-            setFixtures([...payload.fixtures]);
+            setFixtures(mergeAndPersistFixtures(payload.fixtures));
           }
 
           // 3. Sinkronisasi Skuad Pemain & Medis (Fitness Live Updates)
@@ -435,7 +533,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
               setTopScorers(payload.topScorers);
             }
             if (payload.fixtures && Array.isArray(payload.fixtures)) {
-              setFixtures([...payload.fixtures]);
+              setFixtures(mergeAndPersistFixtures(payload.fixtures));
             }
             if (payload.players && Array.isArray(payload.players)) {
               setPlayers([...payload.players]);

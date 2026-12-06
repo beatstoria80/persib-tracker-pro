@@ -1,0 +1,194 @@
+import {
+  MatchEventItem,
+  MatchFixture,
+  MatchStatsSummary,
+} from '@/types/club';
+
+export interface PersistedFixturePatch {
+  id: string;
+  status: MatchFixture['status'];
+  homeScore?: number;
+  awayScore?: number;
+  time?: string;
+  scorers?: string[];
+  aggregateScore?: string;
+  highlights?: string[];
+  events?: MatchFixture['events'];
+  detailedEvents?: MatchEventItem[];
+  statsSummary?: MatchStatsSummary;
+  videoHighlightUrl?: string;
+  updatedAt: number;
+  source: string;
+}
+
+interface NodeFsLike {
+  existsSync(p: string): boolean;
+  mkdirSync(p: string, opts?: { recursive?: boolean }): void;
+  readFileSync(p: string, enc: string): string;
+  writeFileSync(p: string, data: string, enc?: string): void;
+  unlinkSync(p: string): void;
+}
+
+interface NodePathLike {
+  join(...paths: string[]): string;
+}
+
+interface NodeOsLike {
+  tmpdir(): string;
+}
+
+// Browser-safe lazy server module loader so client bundles (React) never fail resolving Node's 'fs'
+function getServerModules(): { fs: NodeFsLike; path: NodePathLike; os: NodeOsLike } | null {
+  if (typeof window !== 'undefined') return null;
+  try {
+    const req = new Function('m', 'return typeof require !== "undefined" ? require(m) : null') as (
+      m: string
+    ) => unknown;
+    const fsMod = req('fs') as NodeFsLike | null;
+    const pathMod = req('path') as NodePathLike | null;
+    const osMod = req('os') as NodeOsLike | null;
+    if (fsMod && pathMod && osMod) {
+      return { fs: fsMod, path: pathMod, os: osMod };
+    }
+  } catch {
+    // Fallback to in-memory Map on edge/browser runtimes
+  }
+  return null;
+}
+
+const memoryStore = new Map<string, PersistedFixturePatch>();
+let hasLoadedDisk = false;
+let cachedFilePath: string | null = null;
+
+function resolveFilePath(): string | null {
+  if (cachedFilePath) return cachedFilePath;
+  const mods = getServerModules();
+  if (!mods) return null;
+  const { fs, path, os } = mods;
+
+  const localDir = path.join(process.cwd(), 'data');
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    const testFile = path.join(localDir, '.write-check');
+    fs.writeFileSync(testFile, 'ok', 'utf-8');
+    fs.unlinkSync(testFile);
+    cachedFilePath = path.join(localDir, 'live-match-store.json');
+    return cachedFilePath;
+  } catch {
+    cachedFilePath = path.join(os.tmpdir(), 'persib-live-match-store.json');
+    return cachedFilePath;
+  }
+}
+
+function ensureLoaded(): void {
+  if (hasLoadedDisk) return;
+  hasLoadedDisk = true;
+  const mods = getServerModules();
+  if (!mods) return;
+  try {
+    const filePath = resolveFilePath();
+    if (filePath && mods.fs.existsSync(filePath)) {
+      const raw = mods.fs.readFileSync(filePath, 'utf-8');
+      const parsed = JSON.parse(raw) as Record<string, PersistedFixturePatch>;
+      if (parsed && typeof parsed === 'object') {
+        for (const [id, patch] of Object.entries(parsed)) {
+          if (patch && patch.id) {
+            memoryStore.set(id, patch);
+          }
+        }
+      }
+    }
+  } catch {
+    // Operate cleanly via memoryStore if disk read fails
+  }
+}
+
+function flushToDisk(): void {
+  const mods = getServerModules();
+  if (!mods) return;
+  try {
+    const filePath = resolveFilePath();
+    if (!filePath) return;
+    const obj: Record<string, PersistedFixturePatch> = {};
+    for (const [id, patch] of memoryStore.entries()) {
+      obj[id] = patch;
+    }
+    mods.fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), 'utf-8');
+  } catch {
+    // Ignore disk write failure in locked/read-only runtimes
+  }
+}
+
+export function getPersistedFixturePatch(fixtureId: string): PersistedFixturePatch | null {
+  ensureLoaded();
+  return memoryStore.get(fixtureId) || null;
+}
+
+export function getAllPersistedFixturePatches(): Record<string, PersistedFixturePatch> {
+  ensureLoaded();
+  const out: Record<string, PersistedFixturePatch> = {};
+  for (const [id, patch] of memoryStore.entries()) {
+    out[id] = patch;
+  }
+  return out;
+}
+
+/**
+ * Persists dynamic match state so LIVE & FINISHED results collected by Free APIs
+ * (Google News RSS + Groq LPU) are never lost across server refreshes or expirations.
+ */
+export function savePersistedFixturePatch(
+  fixture: MatchFixture,
+  source: string = 'Groq + Google News RSS'
+): void {
+  ensureLoaded();
+  if (fixture.status !== 'LIVE' && fixture.status !== 'FINISHED') return;
+
+  const existing = memoryStore.get(fixture.id);
+
+  // Never downgrade an already FINISHED match with events/scores to an empty LIVE/0-0 record
+  if (existing && existing.status === 'FINISHED' && fixture.status === 'LIVE') {
+    return;
+  }
+
+  const nextEvents =
+    fixture.events && fixture.events.length > 0 ? fixture.events : existing?.events;
+  const nextDetailed =
+    fixture.detailedEvents && fixture.detailedEvents.length > 0
+      ? fixture.detailedEvents
+      : existing?.detailedEvents;
+  const nextHighlights =
+    fixture.highlights && fixture.highlights.length > 0
+      ? fixture.highlights
+      : existing?.highlights;
+  const nextStats = fixture.statsSummary || existing?.statsSummary;
+  const nextScorers =
+    fixture.scorers && fixture.scorers.length > 0 ? fixture.scorers : existing?.scorers;
+
+  const homeScore =
+    typeof fixture.homeScore === 'number' ? fixture.homeScore : existing?.homeScore;
+  const awayScore =
+    typeof fixture.awayScore === 'number' ? fixture.awayScore : existing?.awayScore;
+
+  const patch: PersistedFixturePatch = {
+    id: fixture.id,
+    status: fixture.status,
+    homeScore,
+    awayScore,
+    time: fixture.time || existing?.time,
+    scorers: nextScorers,
+    aggregateScore: fixture.aggregateScore || existing?.aggregateScore,
+    highlights: nextHighlights,
+    events: nextEvents,
+    detailedEvents: nextDetailed,
+    statsSummary: nextStats,
+    videoHighlightUrl: fixture.videoHighlightUrl || existing?.videoHighlightUrl,
+    updatedAt: Date.now(),
+    source,
+  };
+
+  memoryStore.set(fixture.id, patch);
+  flushToDisk();
+}

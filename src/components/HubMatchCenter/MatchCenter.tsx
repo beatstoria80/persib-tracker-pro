@@ -1255,21 +1255,21 @@ export function MatchCenter() {
                       : 'bg-gradient-to-r from-emerald-50/80 via-blue-50/60 to-emerald-50/80 border-emerald-200 shadow-xs'
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex flex-col gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md">
                         <Play className="w-4 h-4 fill-current ml-0.5" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                          <span className="text-xs font-black text-slate-900 dark:text-white">
                             Video Gol & Highlight Laga
                           </span>
                           <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
                             Resmi
                           </span>
                         </div>
-                        <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                        <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-snug mt-0.5">
                           Tonton rekaman cuplikan gol & tayangan ulang pertandingan
                         </p>
                       </div>
@@ -1598,9 +1598,36 @@ export function MatchCenter() {
                           )}
                         </div>
                       ))
+                    ) : currentFixture.highlights && currentFixture.highlights.length > 0 && currentFixture.status !== 'SCHEDULED' ? (
+                      <div className="space-y-2">
+                        {currentFixture.highlights.map((hl, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-start gap-2.5 text-xs p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                          >
+                            <span className="font-mono font-black text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                              {currentFixture.status === 'FINISHED' ? 'FT' : currentFixture.time || 'LIVE'}
+                            </span>
+                            <span className="flex-1 leading-snug text-slate-700 dark:text-slate-200">{hl}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : currentFixture.status === 'FINISHED' ? (
+                      <div className="py-5 px-3 text-center space-y-1.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Hasil Resmi: {currentFixture.homeTeam} {currentFixture.homeScore ?? 0} - {currentFixture.awayScore ?? 0} {currentFixture.awayTeam}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Pertandingan telah selesai (Full Time). Ringkasan otomatis tersimpan dari sinkronisasi resmi.
+                        </p>
+                      </div>
+                    ) : currentFixture.status === 'LIVE' ? (
+                      <div className="py-6 text-center text-xs text-cyan-600 dark:text-cyan-300 font-semibold">
+                        Laga sedang berlangsung ({currentFixture.time || 'LIVE'}). Memanen timeline gol & kejadian real-time...
+                      </div>
                     ) : (
                       <div className="py-6 text-center text-xs text-slate-400">
-                        Pertandingan belum dimulai. Timeline real-time akan aktif saat kick-off.
+                        Pertandingan belum dimulai ({currentFixture.date} • {currentFixture.time}). Timeline real-time akan aktif saat kick-off.
                       </div>
                     )}
                   </div>
