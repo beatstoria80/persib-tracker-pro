@@ -1983,7 +1983,9 @@ ATURAN KRUSIAL KICK-OFF & MENIT LAGA (WAJIB DIPATUHI SECARA KETAT):
 4. Nilai liveMinute HARUS persis mengikuti menit resmi berita (contoh: "1'", "14'", "HT (Jeda)", "45+2'", "78'", "Full Time (FT)").
 5. Status "FINISHED" HANYA jika laporan peluit panjang / FT / hasil akhir sudah resmi tersedia di berita.
 6. Untuk jadwal masa depan yang belum dimainkan, status WAJIB "SCHEDULED" dan skor WAJIB null.
-7. Ekstrak semua pencetak gol yang disebutkan berita ke dalam goalEvents (beserta menit dan tim home/away) agar timeline aplikasi terisi lengkap!
+7. Ekstrak pencetak gol yang disebutkan secara eksplisit di berita ke dalam goalEvents.
+8. ATURAN ANTI-HALUSINASI MUTLAK: DILARANG KERAS mengarang nama pemain assist (assistBy) ataupun kartu (cardEvents) jika tidak tertulis secara eksplisit pada headline berita! Jika gol lahir dari penalti atau bola muntah/rebound, WAJIB biarkan assistBy null atau hapus field assistBy!
+9. Untuk cardEvents, hanya masukkan nama pemain dan kartu yang benar-benar disebut secara faktual di berita. Jika tidak disebut di berita, biarkan cardEvents sebagai array kosong [].
 
 Laga Sasaran: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.tournament} - ${currentHeroMatch.roundOrWeek}, Tanggal: ${currentHeroMatch.date}, Jadwal: ${currentHeroMatch.time})
 Waktu Lokal WIB Saat Ini: ${nowWibDateStr}, ${nowWib}
@@ -2147,17 +2149,24 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 targetFix.time = resolvedMinute;
               }
 
-              // Merge Groq goalEvents & cardEvents into detailedEvents & events
+              // Merge Groq goalEvents & cardEvents into detailedEvents & events (strictly reject hallucinated/placeholder assists)
+              const invalidAssistTokens = new Set(['tidak ada', 'none', 'null', 'n/a', '-', 'rebound', 'penalti', 'penalty', 'bola liar', 'tanpa assist']);
               const groqDetailed: MatchEventItem[] = [];
               if (Array.isArray(parsed.goalEvents)) {
                 for (const ge of parsed.goalEvents) {
                   if (ge?.player) {
+                    const cleanAssist = ge.assistBy ? ge.assistBy.trim() : '';
+                    const isValidAssist =
+                      cleanAssist.length >= 3 &&
+                      !invalidAssistTokens.has(cleanAssist.toLowerCase()) &&
+                      cleanAssist.toLowerCase() !== ge.player.trim().toLowerCase();
+
                     groqDetailed.push({
                       minute: ge.minute || "Gol'",
                       type: 'goal',
                       team: ge.team === 'home' || ge.team === 'away' ? ge.team : 'home',
                       player: ge.player,
-                      assistBy: ge.assistBy || undefined,
+                      assistBy: isValidAssist ? cleanAssist : undefined,
                       detail: ge.detail || 'Gol Resmi Pertandingan',
                     });
                   }

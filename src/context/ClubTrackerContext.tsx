@@ -188,7 +188,7 @@ interface ClubTrackerContextType {
   setIsVideoPopupSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
-const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v1';
+const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v2';
 
 /**
  * Merges incoming dynamic fixtures with browser-persisted Free API snapshots so live & finished
@@ -198,6 +198,7 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
   if (typeof window === 'undefined') return incoming;
   let storedMap: Record<string, Partial<MatchFixture>> = {};
   try {
+    localStorage.removeItem('persib_collected_fixtures_v1');
     const raw = localStorage.getItem(COLLECTED_FIXTURES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, Partial<MatchFixture>>;
