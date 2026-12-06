@@ -9,9 +9,11 @@ export const revalidate = 0;
  * Serves autonomous real-time verified club data to keep all frontend features up-to-date.
  * Note: Groq is an autonomous backend data supplier, NOT a chat bot.
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const liveData = await supplyLiveClubData();
+    const { searchParams } = new URL(request.url);
+    const forceRefresh = searchParams.get('refresh') === '1';
+    const liveData = await supplyLiveClubData({ forceRefresh });
     return NextResponse.json(
       {
         success: true,
@@ -20,7 +22,9 @@ export async function GET() {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
+          'Cache-Control': forceRefresh
+            ? 'private, no-cache, no-store, max-age=0'
+            : 'public, s-maxage=12, stale-while-revalidate=24',
         },
       }
     );
@@ -37,6 +41,6 @@ export async function GET() {
   }
 }
 
-export async function POST() {
-  return GET();
+export async function POST(request: Request) {
+  return GET(request);
 }

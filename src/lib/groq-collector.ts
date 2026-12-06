@@ -250,20 +250,39 @@ export function isFixtureInFuture(fixtureDateStr: string, timeStr?: string, nowU
   return diffMinutes < -15;
 }
 
-// Rate-limited cache for live inference (8-second TTL)
-interface LiveInferenceCache {
-  matchId: string;
+// Multi-Tier Singleflight Caches for 1,000+ Concurrent Viewers (Free API Protection)
+interface FullSupplyCacheEntry {
+  data: GroqSuppliedData;
   timestamp: number;
-  status: MatchFixture['status'] | null;
-  homeScore: number | null;
-  awayScore: number | null;
-  liveMinute: string | null;
-  bulletin: string | null;
-  headlines: string[];
+  isLiveWindow: boolean;
 }
 
-let cachedLiveInference: LiveInferenceCache | null = null;
-const LIVE_CACHE_TTL_MS = 8000;
+interface RssSnapshotCache {
+  matchKey: string;
+  headlines: string[];
+  timestamp: number;
+}
+
+interface FeedsSnapshotCache {
+  feeds: FeedNewsItem[];
+  timestamp: number;
+}
+
+let cachedSupplyPayload: FullSupplyCacheEntry | null = null;
+let inFlightSupplyPromise: Promise<GroqSuppliedData> | null = null;
+let lastForcedRefreshMs = 0;
+
+let cachedRssSnapshot: RssSnapshotCache | null = null;
+let inFlightRssPromise: Promise<string[]> | null = null;
+
+let cachedFeedsSnapshot: FeedsSnapshotCache | null = null;
+let inFlightFeedsPromise: Promise<FeedNewsItem[]> | null = null;
+
+const SUPPLY_LIVE_TTL_MS = 15_000; // 15s during live match window
+const SUPPLY_IDLE_TTL_MS = 60_000; // 60s outside live match window
+const FORCE_REFRESH_COOLDOWN_MS = 10_000; // Protect free Groq & RSS APIs against rapid clicks
+const RSS_CACHE_TTL_MS = 20_000; // 20s RSS snapshot TTL
+const FEEDS_CACHE_TTL_MS = 90_000; // 90s multi-competition RSS feeds TTL
 
 // Quota-safe SerpApi Google Sports Live Cache
 interface SerpApiTeamEntry {
@@ -526,105 +545,139 @@ export async function fetchGoogleSearchLiveMatch(
   heroMatch: MatchFixture,
   allFixtures?: MatchFixture[]
 ): Promise<string[]> {
-  const cleanHome = heroMatch.homeTeam.replace(/\s*\([^)]*\)/g, '').trim();
-  const cleanAway = heroMatch.awayTeam.replace(/\s*\([^)]*\)/g, '').trim();
-  const compKeyword =
-    heroMatch.tournamentKey === 'acl2'
-      ? 'ACL TWO'
-      : heroMatch.tournamentKey === 'shopee_cup'
-      ? 'Shopee Cup'
-      : 'BRI Super League';
-
-  const now = new Date();
-  const dynamicFixtureQueries: string[] = [];
-
-  // REFACTOR: Dynamically query any past/today fixtures lacking scores or event timelines so Free RSS API captures all matches
-  if (allFixtures && Array.isArray(allFixtures)) {
-    const unhydratedOrToday = allFixtures
-      .filter((f) => {
-        if (f.id === heroMatch.id) return false;
-        const parsed = parseIndonesianFixtureDate(f.date, f.time);
-        const isPastOrToday = parsed ? parsed.getTime() <= now.getTime() + 12 * 3600 * 1000 : false;
-        const missingData =
-          f.status !== 'FINISHED' ||
-          typeof f.homeScore !== 'number' ||
-          !f.events ||
-          f.events.length === 0;
-        return isPastOrToday && missingData;
-      })
-      .slice(-3);
-
-    for (const f of unhydratedOrToday) {
-      const opp = f.homeTeam.toLowerCase().includes('persib') ? f.awayTeam : f.homeTeam;
-      const cleanOpp = opp.replace(/\s*\([^)]*\)/g, '').trim();
-      dynamicFixtureQueries.push(
-        encodeURIComponent(`"PERSIB" "${cleanOpp}" (skor OR hasil OR gol OR FT OR "line up")`)
-      );
-    }
+  const matchKey = heroMatch.id;
+  if (
+    cachedRssSnapshot &&
+    cachedRssSnapshot.matchKey === matchKey &&
+    Date.now() - cachedRssSnapshot.timestamp < RSS_CACHE_TTL_MS
+  ) {
+    return cachedRssSnapshot.headlines;
   }
 
-  // Daftar query pencarian terarah multi-kompetisi, multi-fixture, dan top-skor
-  const targetedQueries = [
-    // 1. Query Laga Aktif Utama (Hero Match / Matchday Hari Ini)
-    encodeURIComponent(`"${cleanHome}" "${cleanAway}" (skor OR hasil OR live OR gol OR FT OR susunan)`),
-    encodeURIComponent(`${compKeyword} ${cleanHome} ${cleanAway} live score hasil`),
-    // 2. Query Laga Lain yang Belum Terisi Datanya
-    ...dynamicFixtureQueries,
-    // 3. Query Seluruh Laga Kompetisi PERSIB (Super League, ACL Two, Shopee Cup)
-    encodeURIComponent(`"PERSIB Bandung" (skor OR hasil OR menang OR kalah OR gol) ("Super League" OR "ACL" OR "Shopee Cup")`),
-    // 4. Query Top Scorer & Pencetak Gol Tiap Event
-    encodeURIComponent(`("Mariano Peralta" OR "Balša Sekulić" OR "Uilliam Barros" OR "Luka Menalo" OR "Thom Haye" OR "Beckham Putra") (gol OR assist OR PERSIB)`),
-  ];
+  if (inFlightRssPromise) {
+    return inFlightRssPromise;
+  }
 
-  const harvestedHeadlines: string[] = [];
-  const seenHeadlines = new Set<string>();
+  inFlightRssPromise = (async () => {
+    const cleanHome = heroMatch.homeTeam.replace(/\s*\([^)]*\)/g, '').trim();
+    const cleanAway = heroMatch.awayTeam.replace(/\s*\([^)]*\)/g, '').trim();
+    const compKeyword =
+      heroMatch.tournamentKey === 'acl2'
+        ? 'ACL TWO'
+        : heroMatch.tournamentKey === 'shopee_cup'
+        ? 'Shopee Cup'
+        : 'BRI Super League';
 
-  // Eksekusi scraper Google Search News RSS secara paralel dengan timeout proteksi
-  await Promise.all(
-    targetedQueries.map(async (query) => {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4500);
+    const now = new Date();
+    const dynamicFixtureQueries: string[] = [];
 
-        const rssUrl = `https://news.google.com/rss/search?q=${query}&hl=id&gl=ID&ceid=ID:id`;
-        const res = await fetch(rssUrl, {
-          cache: 'no-store',
-          signal: controller.signal,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerCollector/4.0; +https://persib-tracker.pro)',
-          },
-        });
-        clearTimeout(timeout);
+    // Dynamically query any past/today fixtures lacking scores or event timelines so Free RSS API captures all matches
+    if (allFixtures && Array.isArray(allFixtures)) {
+      const unhydratedOrToday = allFixtures
+        .filter((f) => {
+          if (f.id === heroMatch.id) return false;
+          const parsed = parseIndonesianFixtureDate(f.date, f.time);
+          const isPastOrToday = parsed ? parsed.getTime() <= now.getTime() + 12 * 3600 * 1000 : false;
+          const missingData =
+            f.status !== 'FINISHED' ||
+            typeof f.homeScore !== 'number' ||
+            !f.events ||
+            f.events.length === 0;
+          return isPastOrToday && missingData;
+        })
+        .slice(-3);
 
-        if (res.ok) {
-          const xml = await res.text();
-          const itemRegex =
-            /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>[\s\S]*?<\/item>/g;
-          let match: RegExpExecArray | null;
-          let count = 0;
-          while ((match = itemRegex.exec(xml)) !== null && count < 6) {
-            const rawTitle = match[1]
-              .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-              .replace(/&amp;/g, '&')
-              .replace(/&quot;/g, '"')
-              .replace(/&#39;/g, "'")
-              .trim();
-            const pubDate = match[2].trim();
+      for (const f of unhydratedOrToday) {
+        const opp = f.homeTeam.toLowerCase().includes('persib') ? f.awayTeam : f.homeTeam;
+        const cleanOpp = opp.replace(/\s*\([^)]*\)/g, '').trim();
+        dynamicFixtureQueries.push(
+          encodeURIComponent(`"PERSIB" "${cleanOpp}" (skor OR hasil OR gol OR FT OR "line up")`)
+        );
+      }
+    }
 
-            if (rawTitle && !seenHeadlines.has(rawTitle.toLowerCase())) {
-              seenHeadlines.add(rawTitle.toLowerCase());
-              harvestedHeadlines.push(`${rawTitle} (${pubDate})`);
-              count++;
+    const targetedQueries = [
+      // 1. Query Laga Aktif Utama (Hero Match / Matchday Hari Ini)
+      encodeURIComponent(`"${cleanHome}" "${cleanAway}" (skor OR hasil OR live OR gol OR FT OR susunan)`),
+      encodeURIComponent(`${compKeyword} ${cleanHome} ${cleanAway} live score hasil`),
+      // 2. Query Laga Lain yang Belum Terisi Datanya
+      ...dynamicFixtureQueries,
+      // 3. Query Seluruh Laga Kompetisi PERSIB (Super League, ACL Two, Shopee Cup)
+      encodeURIComponent(`"PERSIB Bandung" (skor OR hasil OR menang OR kalah OR gol) ("Super League" OR "ACL" OR "Shopee Cup")`),
+      // 4. Query Top Scorer & Pencetak Gol Tiap Event
+      encodeURIComponent(`("Mariano Peralta" OR "Balša Sekulić" OR "Uilliam Barros" OR "Luka Menalo" OR "Thom Haye" OR "Beckham Putra") (gol OR assist OR PERSIB)`),
+    ];
+
+    const harvestedHeadlines: string[] = [];
+    const seenHeadlines = new Set<string>();
+
+    await Promise.all(
+      targetedQueries.map(async (query) => {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 4500);
+
+          const rssUrl = `https://news.google.com/rss/search?q=${query}&hl=id&gl=ID&ceid=ID:id`;
+          const res = await fetch(rssUrl, {
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerCollector/4.1; +https://persib-tracker.pro)',
+            },
+          });
+          clearTimeout(timeout);
+
+          if (res.ok) {
+            const xml = await res.text();
+            const itemRegex =
+              /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>(?:[\s\S]*?<description>([\s\S]*?)<\/description>)?[\s\S]*?<\/item>/g;
+            let match: RegExpExecArray | null;
+            let count = 0;
+            while ((match = itemRegex.exec(xml)) !== null && count < 6) {
+              const rawTitle = match[1]
+                .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+                .replace(/&amp;/g, '&')
+                .replace(/&quot;/g, '"')
+                .replace(/&#39;/g, "'")
+                .trim();
+              const pubDate = match[2].trim();
+              const rawDesc = match[3] || '';
+              const descSnippet = rawDesc
+                .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/&nbsp;/gi, ' ')
+                .replace(/&amp;/g, '&')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 220);
+
+              if (rawTitle && !seenHeadlines.has(rawTitle.toLowerCase())) {
+                seenHeadlines.add(rawTitle.toLowerCase());
+                const combinedLine = descSnippet && descSnippet !== rawTitle
+                  ? `${rawTitle} — ${descSnippet} (${pubDate})`
+                  : `${rawTitle} (${pubDate})`;
+                harvestedHeadlines.push(combinedLine);
+                count++;
+              }
             }
           }
+        } catch {
+          // Lanjutkan query berikutnya tanpa blocking pipeline
         }
-      } catch {
-        // Lanjutkan query berikutnya tanpa blocking pipeline
-      }
-    })
-  );
+      })
+    );
 
-  return harvestedHeadlines;
+    cachedRssSnapshot = {
+      matchKey,
+      headlines: harvestedHeadlines,
+      timestamp: Date.now(),
+    };
+    return harvestedHeadlines;
+  })().finally(() => {
+    inFlightRssPromise = null;
+  });
+
+  return inFlightRssPromise;
 }
 
 function cleanRssTitle(raw: string): { title: string; source: string } {
@@ -738,7 +791,15 @@ function synthesizeRealNewsDetail(
  * tanpa teks statis hardcode dan tanpa frasa meta media.
  */
 export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise<FeedNewsItem[]> {
-  const compConfigs = [
+  if (cachedFeedsSnapshot && Date.now() - cachedFeedsSnapshot.timestamp < FEEDS_CACHE_TTL_MS) {
+    return cachedFeedsSnapshot.feeds;
+  }
+  if (inFlightFeedsPromise) {
+    return inFlightFeedsPromise;
+  }
+
+  inFlightFeedsPromise = (async () => {
+    const compConfigs = [
     {
       comp: 'ACL Two' as const,
       badge: '🏆 AFC Champions League Two',
@@ -877,7 +938,16 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
     })
   );
 
+  cachedFeedsSnapshot = {
+    feeds,
+    timestamp: Date.now(),
+  };
   return feeds;
+  })().finally(() => {
+    inFlightFeedsPromise = null;
+  });
+
+  return inFlightFeedsPromise;
 }
 
 /**
@@ -1490,6 +1560,75 @@ export function computeDynamicTopScorers(
     item.rank = idx + 1;
   });
 
+  // Dynamically add goals & assists from newly played/LIVE matches (whose baseline status was SCHEDULED)
+  const newlyCollectedFixtures = fixtures.filter((f) => {
+    const baseline = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === f.id);
+    return baseline?.status === 'SCHEDULED' && (f.status === 'LIVE' || f.status === 'FINISHED');
+  });
+
+  for (const fix of newlyCollectedFixtures) {
+    if (!fix.detailedEvents || fix.detailedEvents.length === 0) continue;
+    const persibTeamSide: 'home' | 'away' = fix.homeTeam.toLowerCase().includes('persib') ? 'home' : 'away';
+    const targetListKey: 'liga1' | 'acl2' | 'shopee' =
+      fix.tournamentKey === 'acl2' ? 'acl2' : fix.tournamentKey === 'shopee_cup' ? 'shopee' : 'liga1';
+    const list = dynamicScorers[targetListKey];
+
+    for (const ev of fix.detailedEvents) {
+      if (ev.type !== 'goal' || ev.team !== persibTeamSide || !ev.player) continue;
+      const scorerClean = ev.player.toLowerCase().trim();
+      const existing = list.find(
+        (item) =>
+          item.isPersib &&
+          (scorerClean.includes(item.playerName.toLowerCase()) ||
+            item.playerName.toLowerCase().includes(scorerClean))
+      );
+      if (existing) {
+        existing.goals += 1;
+      } else {
+        const matchedSquad = OFFICIAL_SQUAD_2026_2027.find(
+          (p) => scorerClean.includes(p.name.toLowerCase()) || p.name.toLowerCase().includes(scorerClean)
+        );
+        list.push({
+          rank: list.length + 1,
+          playerId: matchedSquad?.id || scorerClean.replace(/\s+/g, '-'),
+          playerName: matchedSquad?.name || ev.player,
+          clubName: 'PERSIB Bandung',
+          clubLogo: 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
+          isPersib: true,
+          position: matchedSquad?.position || 'FW',
+          avatarUrl: matchedSquad?.avatarUrl,
+          matches: targetListKey === 'liga1' ? liga1PlayedCount : targetListKey === 'acl2' ? aclPlayedCount : shopeePlayedCount,
+          goals: 1,
+          assists: 0,
+          minutesPlayed: 90,
+          penalties: 0,
+          tournament: targetListKey,
+        });
+      }
+
+      if (ev.assistBy) {
+        const assistClean = ev.assistBy.toLowerCase().trim();
+        const assistEntry = list.find(
+          (item) =>
+            item.isPersib &&
+            (assistClean.includes(item.playerName.toLowerCase()) ||
+              item.playerName.toLowerCase().includes(assistClean))
+        );
+        if (assistEntry) {
+          assistEntry.assists += 1;
+        }
+      }
+    }
+
+    list.sort((a, b) => {
+      if (b.goals !== a.goals) return b.goals - a.goals;
+      return b.assists - a.assists;
+    });
+    list.forEach((item, idx) => {
+      item.rank = idx + 1;
+    });
+  }
+
   return dynamicScorers;
 }
 
@@ -1656,10 +1795,87 @@ export function computeDynamicPlayerStats(
 }
 
 /**
- * Autonomous Live Data Collector
- * Harvests match events, verifies scorelines, and outputs a complete, dynamic club data payload.
+ * Computes standings deltas for fixtures whose static baseline was SCHEDULED
+ * but have dynamically transitioned to LIVE or FINISHED with valid numeric scores.
  */
-export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
+function buildDynamicStandingsDeltas(
+  dynamicFixtures: MatchFixture[],
+  tournamentKey: 'liga1' | 'acl2' | 'shopee_cup'
+): Array<{ team: string; gf: number; ga: number; isWin: boolean; isDraw: boolean }> {
+  const deltas: Array<{ team: string; gf: number; ga: number; isWin: boolean; isDraw: boolean }> = [];
+  for (const fix of dynamicFixtures) {
+    if (fix.tournamentKey !== tournamentKey) continue;
+    const baseline = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === fix.id);
+    if (baseline?.status !== 'SCHEDULED') continue;
+    if (fix.status !== 'LIVE' && fix.status !== 'FINISHED') continue;
+    if (typeof fix.homeScore !== 'number' || typeof fix.awayScore !== 'number') continue;
+
+    const homeClean = fix.homeTeam
+      .replace(/\s*\([^)]*\)/g, '')
+      .replace(/\s+Bandung$/i, '')
+      .replace(/\s+Surabaya$/i, '')
+      .replace(/\s+FC$/i, '')
+      .trim();
+    const awayClean = fix.awayTeam
+      .replace(/\s*\([^)]*\)/g, '')
+      .replace(/\s+Bandung$/i, '')
+      .replace(/\s+Surabaya$/i, '')
+      .replace(/\s+FC$/i, '')
+      .trim();
+
+    deltas.push({
+      team: homeClean,
+      gf: fix.homeScore,
+      ga: fix.awayScore,
+      isWin: fix.homeScore > fix.awayScore,
+      isDraw: fix.homeScore === fix.awayScore,
+    });
+    deltas.push({
+      team: awayClean,
+      gf: fix.awayScore,
+      ga: fix.homeScore,
+      isWin: fix.awayScore > fix.homeScore,
+      isDraw: fix.awayScore === fix.homeScore,
+    });
+  }
+  return deltas;
+}
+
+/**
+ * Autonomous Live Data Collector (Distributed Singleflight + Adaptive Caching)
+ * Handles 1,000+ concurrent live viewers safely without rate-limit exhaustion.
+ */
+export async function supplyLiveClubData(options?: {
+  forceRefresh?: boolean;
+}): Promise<GroqSuppliedData> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const nowMs = Date.now();
+
+  if (cachedSupplyPayload) {
+    const ttl = cachedSupplyPayload.isLiveWindow ? SUPPLY_LIVE_TTL_MS : SUPPLY_IDLE_TTL_MS;
+    const withinNormalTtl = nowMs - cachedSupplyPayload.timestamp < ttl;
+    const withinCooldown = forceRefresh && nowMs - lastForcedRefreshMs < FORCE_REFRESH_COOLDOWN_MS;
+    if ((!forceRefresh && withinNormalTtl) || withinCooldown) {
+      return cachedSupplyPayload.data;
+    }
+  }
+
+  if (forceRefresh) {
+    lastForcedRefreshMs = nowMs;
+  }
+
+  if (inFlightSupplyPromise) {
+    return inFlightSupplyPromise;
+  }
+
+  inFlightSupplyPromise = executeSupplyLiveClubDataPipeline().finally(() => {
+    inFlightSupplyPromise = null;
+  });
+
+  return inFlightSupplyPromise;
+}
+
+async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
   const apiKey = process.env.GROQ_API_KEY;
   const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   const startTime = Date.now();
@@ -1680,25 +1896,26 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
     year: 'numeric',
   });
 
-  // 1. Tentukan Laga Utama Awal untuk Target Scraper
+  // 1. Tentukan Laga Utama Awal untuk Target Scraper (hari ini / LIVE / terdekat)
   const initialHero =
     VERIFIED_FIXTURES_2026_2027.find((f) => isFixtureTodayWib(f.date, now) || f.status === 'LIVE') ||
     VERIFIED_FIXTURES_2026_2027[0];
 
-  // 2. Fetch SerpApi Google Sports Box (jika SERPAPI_KEY tersedia) + Google Search News RSS secara paralel
-  const [serpApiSnapshot, liveGoogleHeadlines] = await Promise.all([
+  // 2. Fetch SerpApi + Google Search News RSS + Multi-Feeds secara paralel (semua ter-singleflight!)
+  const [serpApiSnapshot, liveGoogleHeadlines, multiFeeds] = await Promise.all([
     fetchSerpApiLiveSports(initialHero, now),
     fetchGoogleSearchLiveMatch(initialHero, VERIFIED_FIXTURES_2026_2027),
+    fetchMultiCompetitionLiveFeeds(nowWib),
   ]);
 
-  // 3. Evaluasi & Perbaikan Mandiri Seluruh Fixtures (Self-Healing)
+  // 3. Evaluasi & Perbaikan Mandiri Seluruh Fixtures + Muat Persistent Store
   const dynamicFixtures = verifyAndHealAllFixtures(
     VERIFIED_FIXTURES_2026_2027,
     liveGoogleHeadlines,
     now
   );
 
-  // 3b. Terapkan hasil terstruktur Google Sports Box dari SerpApi sebagai sumber prioritas
+  // 3b. Terapkan hasil Google Sports Box (SerpApi) sebagai sumber prioritas bila tersedia
   if (serpApiSnapshot && serpApiSnapshot.matchedSpotlight) {
     const targetHero = dynamicFixtures.find((f) => f.id === serpApiSnapshot.matchId);
     if (targetHero) {
@@ -1717,260 +1934,39 @@ export async function supplyLiveClubData(): Promise<GroqSuppliedData> {
       if (serpApiSnapshot.liveMinute) {
         targetHero.time = serpApiSnapshot.liveMinute;
       }
+      if (targetHero.status === 'LIVE' || targetHero.status === 'FINISHED') {
+        savePersistedFixturePatch(targetHero, 'Google Sports Live + Persistent Store');
+      }
     }
   }
 
-  // 4. Kalkulasi Top Scorer Dinamis Tiap Event (Liga 1, ACL Two, Shopee Cup)
-  const dynamicTopScorers = computeDynamicTopScorers(dynamicFixtures, liveGoogleHeadlines);
-
-  // 5. Kalkulasi Klasemen Resmi Tiga Kompetisi (Sinkronkan juga tabel Liga 1 dari Google Sports bila tersedia)
-  let calculatedStandings: LeagueStandingRow[] = computeSortedStandings(
-    BRI_LIGA_1_STANDINGS_2026_2027,
-    []
-  );
-  if (serpApiSnapshot?.liga1Rows && serpApiSnapshot.liga1Rows.length > 0) {
-    calculatedStandings = calculatedStandings.map((row) => {
-      const matched = serpApiSnapshot.liga1Rows?.find((sr) =>
-        teamMatchesFixtureName(sr.name, row.team)
-      );
-      if (!matched) return row;
-      return {
-        ...row,
-        rank: matched.rank,
-        played: matched.played,
-        won: matched.won,
-        drawn: matched.drawn,
-        lost: matched.lost,
-        gd: matched.gd,
-        points: matched.points,
-      };
-    });
-    calculatedStandings.sort((a, b) => {
-      if (b.points !== a.points) return b.points - a.points;
-      if (b.gd !== a.gd) return b.gd - a.gd;
-      return a.rank - b.rank;
-    });
-    calculatedStandings = calculatedStandings.map((item, idx) => ({
-      ...item,
-      rank: idx + 1,
-    }));
-  }
-  const calculatedAcl: GroupTeam[] = computeSortedGroupStandings(
-    ACL_GROUP_STANDINGS_2026_2027,
-    []
-  );
-  const calculatedShopeeCup: GroupTeam[] = computeSortedGroupStandings(
-    SHOPEE_CUP_STANDINGS_2026_2027,
-    []
-  );
-
-  const persibInStandings = calculatedStandings.find(
-    (c) => c.isPersib || c.team.toLowerCase().includes('persib')
-  );
-
-  // 6. Tentukan Hero Match Terverifikasi
-  const activeLiveFixture = dynamicFixtures.find((f) => f.status === 'LIVE');
-  const todayMatch = dynamicFixtures.find(
+  // 4. Tentukan Sasaran Hero Match Sebelum Inferensi Groq LPU
+  const preActiveLive = dynamicFixtures.find((f) => f.status === 'LIVE');
+  const preTodayMatch = dynamicFixtures.find(
     (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
   );
-  const allFinished = dynamicFixtures
+  const preAllFinished = dynamicFixtures
     .filter((f) => f.status === 'FINISHED')
     .sort((a, b) => {
       const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
       const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
       return da - db;
     });
-  const latestFinished =
-    allFinished.length > 0 ? allFinished[allFinished.length - 1] : dynamicFixtures[0];
-  const allUpcoming = dynamicFixtures
-    .filter((f) => f.status === 'SCHEDULED' && !isFixtureTodayWib(f.date, now))
-    .sort((a, b) => {
-      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      return da - db;
-    });
-  const upcomingMatch = allUpcoming[0] || dynamicFixtures[dynamicFixtures.length - 1];
+  const preLatestFinished =
+    preAllFinished.length > 0 ? preAllFinished[preAllFinished.length - 1] : dynamicFixtures[0];
+  const preHeroMatch = preActiveLive || preTodayMatch || preLatestFinished || dynamicFixtures[0];
 
-  const currentHeroMatch =
-    activeLiveFixture || todayMatch || latestFinished || upcomingMatch || dynamicFixtures[0];
-  const isCurrentlyLive = Boolean(activeLiveFixture);
-  const isHeroToday = Boolean(todayMatch && currentHeroMatch.id === todayMatch.id);
+  const parsedKickoff = parseIndonesianFixtureDate(preHeroMatch.date, preHeroMatch.time);
+  const heroDiffMin = parsedKickoff
+    ? Math.floor((now.getTime() - parsedKickoff.getTime()) / 60000)
+    : 999;
+  const isLiveMatchdayWindow =
+    preHeroMatch.status === 'LIVE' ||
+    (isFixtureTodayWib(preHeroMatch.date, now) && heroDiffMin >= -20 && heroDiffMin <= 180);
 
-  // 7. Berita Multi-Kompetisi Feeds Panjang
-  const multiFeeds = await fetchMultiCompetitionLiveFeeds(nowWib);
+  let groqExtractedBulletin: string | null = null;
 
-  let currentStageName = '';
-  let dynamicBulletin = '';
-
-  if (isCurrentlyLive) {
-    currentStageName = `🔴 SEDANG BERLANGSUNG: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.roundOrWeek})`;
-    dynamicBulletin = `🔴 [LIVE ${currentHeroMatch.tournament.toUpperCase()}] Sedang Berlangsung! ${
-      currentHeroMatch.homeTeam
-    } vs ${currentHeroMatch.awayTeam} di ${currentHeroMatch.venue} memasuki menit ${
-      currentHeroMatch.time
-    }. Skor: ${currentHeroMatch.homeScore ?? 0} - ${
-      currentHeroMatch.awayScore ?? 0
-    }. 🇮🇩 [SUPER LEAGUE] Peringkat 4 (19 Poin). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
-  } else {
-    currentStageName = `⭐ Jadwal Laga Terdekat: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date})`;
-    dynamicBulletin = `⭐ [LAGA BERIKUTNYA] ${upcomingMatch.tournament}: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date} • ${upcomingMatch.time}). 🏆 [ACL TWO GRUP E] Juara Grup E 15 Poin Sempurna lolos 16 Besar! 🇮🇩 [BRI SUPER LEAGUE] Peringkat 4 (19 Poin), bersiap hadapi Persebaya (Minggu, 6 Des 15:30 WIB). 🌏 [SHOPEE CUP] Puncak Grup B (6 Poin, SG +8).`;
-  }
-
-  const heroEvents =
-    currentHeroMatch?.events && currentHeroMatch.events.length > 0
-      ? currentHeroMatch.events.map((ev) => ({ minute: ev.minute, type: ev.type, text: ev.text }))
-      : [
-          {
-            minute: 'Pra-Laga',
-            type: 'chance' as const,
-            text: `Persiapan pertandingan resmi ${currentHeroMatch.roundOrWeek} di ${currentHeroMatch.venue}.`,
-          },
-          {
-            minute: 'Kick-off',
-            type: 'chance' as const,
-            text: `Jadwal kick-off pertandingan: ${currentHeroMatch.time}.`,
-          },
-        ];
-
-  const liveData: GroqSuppliedData = {
-    lastUpdated: nowWib,
-    source: `${currentHeroMatch.tournament} (the-afc.com, ileague.id, persib.co.id)`,
-    engine: 'Groq LPU Autonomous Live Collector Agent',
-    inferenceTimeMs: Date.now() - startTime,
-    dataPipelineStatus: 'operational',
-    summaryBulletin: dynamicBulletin,
-    multiCompetitionFeeds: multiFeeds,
-    currentStageName,
-    liveMatch: {
-      isLive: isCurrentlyLive,
-      tournament: currentHeroMatch.tournament || 'Super League 2026/2027',
-      matchweek: currentHeroMatch.roundOrWeek || 'Jadwal Resmi Pertandingan',
-      homeTeam: currentHeroMatch.homeTeam,
-      awayTeam: currentHeroMatch.awayTeam,
-      homeScore: currentHeroMatch.homeScore ?? 0,
-      awayScore: currentHeroMatch.awayScore ?? 0,
-      liveMinute: isCurrentlyLive
-        ? currentHeroMatch.time || 'LIVE'
-        : isHeroToday
-        ? 'HARI INI'
-        : 'FT',
-      aggregateScore:
-        currentHeroMatch.aggregateScore ||
-        `${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam}`,
-      venue: currentHeroMatch.venue,
-      statusText: isCurrentlyLive
-        ? `SEDANG BERLANGSUNG (LIVE) - ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam}`
-        : isHeroToday
-        ? `MATCHDAY HARI INI - Kick-off ${currentHeroMatch.time} (${currentHeroMatch.venue})`
-        : `SELESAI (FULL TIME) - ${currentHeroMatch.homeTeam} ${currentHeroMatch.homeScore ?? 0} - ${
-            currentHeroMatch.awayScore ?? 0
-          } ${currentHeroMatch.awayTeam}`,
-      qualificationScenario:
-        currentHeroMatch.aggregateScore ||
-        `Hasil laga resmi ${currentHeroMatch.roundOrWeek} mengamankan perolehan poin penting di klasemen kompetisi 2026/2027.`,
-      keyEvents: heroEvents,
-    },
-    matchCenter: {
-      tournament: currentHeroMatch.tournament || 'Super League 2026/2027 & Asia',
-      latestResult: {
-        matchweek: latestFinished?.roundOrWeek || 'Laga Terakhir Selesai',
-        opponent: latestFinished
-          ? latestFinished.homeTeam.includes('PERSIB')
-            ? latestFinished.awayTeam
-            : latestFinished.homeTeam
-          : 'Lawan',
-        score: latestFinished
-          ? `${latestFinished.homeScore ?? 0} - ${latestFinished.awayScore ?? 0}`
-          : '0 - 0',
-        scorers:
-          latestFinished?.highlights && latestFinished.highlights.length > 0
-            ? latestFinished.highlights
-            : ['Hasil resmi terverifikasi kompetisi 2026/2027'],
-        venue: latestFinished?.venue || 'Stadion Gelora Bandung Lautan Api (GBLA)',
-      },
-      nextFixture: {
-        matchweek: upcomingMatch?.roundOrWeek || 'Jadwal Pertandingan Berikutnya',
-        opponent: upcomingMatch
-          ? upcomingMatch.homeTeam.includes('PERSIB')
-            ? upcomingMatch.awayTeam
-            : upcomingMatch.homeTeam
-          : 'Lawan Berikutnya',
-        date: upcomingMatch ? `${upcomingMatch.date} • ${upcomingMatch.time}` : 'Segera Diumumkan',
-        venue: upcomingMatch?.venue || 'Stadion Laga',
-      },
-    },
-    leagueStandings: {
-      persibRank: persibInStandings?.rank ?? 4,
-      persibPoints: persibInStandings?.points ?? 19,
-      persibGD: persibInStandings?.gd ?? 7,
-      topClubs: calculatedStandings.slice(0, 5),
-      allClubs: calculatedStandings,
-    },
-    fixtures: dynamicFixtures,
-    aclStandings: calculatedAcl,
-    shopeeCupStandings: calculatedShopeeCup,
-    topScorers: dynamicTopScorers,
-    players: computeDynamicPlayerStats(
-      OFFICIAL_SQUAD_2026_2027,
-      dynamicFixtures,
-      dynamicTopScorers
-    ),
-    squadMedical: {
-      fitPlayersCount: OFFICIAL_SQUAD_2026_2027.filter((p: Player) => p.fitness.status === 'fit')
-        .length,
-      injuredPlayersCount: OFFICIAL_SQUAD_2026_2027.filter(
-        (p: Player) => p.fitness.status !== 'fit'
-      ).length,
-      medicalBulletins: OFFICIAL_SQUAD_2026_2027.filter(
-        (p: Player) => p.fitness.status !== 'fit'
-      ).map((p: Player) => ({
-        name: p.name,
-        status: p.fitness.status,
-        condition: p.fitness.injuryType || 'Pemulihan Fisik',
-      })),
-    },
-    financialFFP: {
-      squadValue: FINANCIAL_OVERVIEW_2026_2027.totalSquadValue,
-      wageToRevenueRatio: FINANCIAL_OVERVIEW_2026_2027.wageToRevenueRatio,
-      complianceScore: FINANCIAL_OVERVIEW_2026_2027.ffpComplianceScore,
-    },
-  };
-
-  // 8. Cek Rate-Limited Cache untuk Live Inference
-  const isCacheValid =
-    cachedLiveInference &&
-    cachedLiveInference.matchId === currentHeroMatch.id &&
-    Date.now() - cachedLiveInference.timestamp < LIVE_CACHE_TTL_MS;
-
-  if (isCacheValid && cachedLiveInference) {
-    if (cachedLiveInference.bulletin) {
-      liveData.summaryBulletin = cachedLiveInference.bulletin;
-    }
-    if (cachedLiveInference.liveMinute) {
-      liveData.liveMatch.liveMinute = cachedLiveInference.liveMinute;
-    }
-    if (
-      typeof cachedLiveInference.homeScore === 'number' &&
-      typeof cachedLiveInference.awayScore === 'number'
-    ) {
-      liveData.liveMatch.homeScore = cachedLiveInference.homeScore;
-      liveData.liveMatch.awayScore = cachedLiveInference.awayScore;
-      const targetFix = dynamicFixtures.find((f) => f.id === currentHeroMatch.id);
-      if (targetFix) {
-        targetFix.homeScore = cachedLiveInference.homeScore;
-        targetFix.awayScore = cachedLiveInference.awayScore;
-        if (cachedLiveInference.status) {
-          targetFix.status = cachedLiveInference.status;
-        }
-        if (cachedLiveInference.liveMinute) {
-          targetFix.time = cachedLiveInference.liveMinute;
-        }
-      }
-    }
-    return liveData;
-  }
-
-  // 9. Autonomous Groq LPU Inference untuk Live Grounding & Validasi Berita (Free API Multi-Model)
+  // 5. Autonomous Groq LPU Inference (Dijalankan SEBELUM kalkulasi klasemen, top skor, dan pemain!)
   if (apiKey && apiKey.length > 20 && !apiKey.includes('placeholder')) {
     try {
       const collectorSystemPrompt = `Kamu adalah Groq Autonomous Live Collector Agent resmi PERSIB Bandung musim 2026/2027.
@@ -1987,12 +1983,12 @@ ATURAN KRUSIAL KICK-OFF & MENIT LAGA (WAJIB DIPATUHI SECARA KETAT):
 8. ATURAN ANTI-HALUSINASI MUTLAK: DILARANG KERAS mengarang nama pemain assist (assistBy) ataupun kartu (cardEvents) jika tidak tertulis secara eksplisit pada headline berita! Jika gol lahir dari penalti atau bola muntah/rebound, WAJIB biarkan assistBy null atau hapus field assistBy!
 9. Untuk cardEvents, hanya masukkan nama pemain dan kartu yang benar-benar disebut secara faktual di berita. Jika tidak disebut di berita, biarkan cardEvents sebagai array kosong [].
 
-Laga Sasaran: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.tournament} - ${currentHeroMatch.roundOrWeek}, Tanggal: ${currentHeroMatch.date}, Jadwal: ${currentHeroMatch.time})
+Laga Sasaran: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} (${preHeroMatch.tournament} - ${preHeroMatch.roundOrWeek}, Tanggal: ${preHeroMatch.date}, Jadwal: ${preHeroMatch.time})
 Waktu Lokal WIB Saat Ini: ${nowWibDateStr}, ${nowWib}
-Skor Saat Ini: ${typeof currentHeroMatch.homeScore === 'number' ? currentHeroMatch.homeScore : 'null'} - ${typeof currentHeroMatch.awayScore === 'number' ? currentHeroMatch.awayScore : 'null'}
-Status Saat Ini: ${currentHeroMatch.status} (${currentHeroMatch.time})
+Skor Saat Ini: ${typeof preHeroMatch.homeScore === 'number' ? preHeroMatch.homeScore : 'null'} - ${typeof preHeroMatch.awayScore === 'number' ? preHeroMatch.awayScore : 'null'}
+Status Saat Ini: ${preHeroMatch.status} (${preHeroMatch.time})
 
-Headline Google News Live Terkini:
+Headline & Ringkasan Berita Google News Live Terkini:
 ${
   liveGoogleHeadlines.length > 0
     ? liveGoogleHeadlines.slice(0, 24).map((h) => `- ${h}`).join('\n')
@@ -2043,7 +2039,7 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               { role: 'system', content: collectorSystemPrompt },
               {
                 role: 'user',
-                content: `Ekstrak data live update lengkap pertandingan: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} dan rangkum event pertandingan resmi.`,
+                content: `Ekstrak data live update lengkap pertandingan: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} dan rangkum event pertandingan resmi.`,
               },
             ],
             temperature: 0.1,
@@ -2097,179 +2093,190 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
           };
 
           const serpAuthoritativeForHero = Boolean(
-            serpApiSnapshot?.matchedSpotlight && serpApiSnapshot.matchId === currentHeroMatch.id
+            serpApiSnapshot?.matchedSpotlight && serpApiSnapshot.matchId === preHeroMatch.id
           );
 
           const parsedHome = serpAuthoritativeForHero
-            ? serpApiSnapshot?.homeScore ?? currentHeroMatch.homeScore ?? 0
+            ? serpApiSnapshot?.homeScore ?? preHeroMatch.homeScore ?? 0
             : typeof parsed.homeScore === 'number'
             ? parsed.homeScore
-            : currentHeroMatch.homeScore ?? 0;
+            : preHeroMatch.homeScore ?? 0;
           const parsedAway = serpAuthoritativeForHero
-            ? serpApiSnapshot?.awayScore ?? currentHeroMatch.awayScore ?? 0
+            ? serpApiSnapshot?.awayScore ?? preHeroMatch.awayScore ?? 0
             : typeof parsed.awayScore === 'number'
             ? parsed.awayScore
-            : currentHeroMatch.awayScore ?? 0;
+            : preHeroMatch.awayScore ?? 0;
           const parsedStatus = serpAuthoritativeForHero
-            ? serpApiSnapshot?.status ?? currentHeroMatch.status
-            : parsed.status || currentHeroMatch.status;
+            ? serpApiSnapshot?.status ?? preHeroMatch.status
+            : parsed.status || preHeroMatch.status;
           const resolvedMinute = serpAuthoritativeForHero
-            ? serpApiSnapshot?.liveMinute || currentHeroMatch.time
-            : parsed.liveMinute || currentHeroMatch.time;
-          const cleanBulletin = parsed.bulletin
-            ? parsed.bulletin.replace(/\*\*/g, '').trim()
-            : dynamicBulletin;
+            ? serpApiSnapshot?.liveMinute || preHeroMatch.time
+            : parsed.liveMinute || preHeroMatch.time;
 
-          liveData.liveMatch.homeScore = parsedHome;
-          liveData.liveMatch.awayScore = parsedAway;
-          liveData.liveMatch.isLive = parsedStatus === 'LIVE';
-          if (resolvedMinute) {
-            liveData.liveMatch.liveMinute = resolvedMinute;
+          if (parsed.bulletin) {
+            groqExtractedBulletin = parsed.bulletin.replace(/\*\*/g, '').trim();
           }
-          liveData.summaryBulletin = cleanBulletin;
 
-          const targetFix = dynamicFixtures.find((f) => f.id === currentHeroMatch.id);
+          const targetFix = dynamicFixtures.find((f) => f.id === preHeroMatch.id);
           if (targetFix) {
+            const baselineHero = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === targetFix.id);
+            const hasRichStaticDatabase = Boolean(
+              baselineHero?.status === 'FINISHED' &&
+                baselineHero.detailedEvents &&
+                baselineHero.detailedEvents.length > 0
+            );
+
             const isHeroStrictFuture =
               !isFixtureTodayWib(targetFix.date, now) &&
               isFixtureInFuture(targetFix.date, targetFix.time, now);
 
-            if (isHeroStrictFuture || parsedStatus === 'SCHEDULED') {
-              targetFix.status = 'SCHEDULED';
-              targetFix.homeScore = undefined;
-              targetFix.awayScore = undefined;
-              if (parsed.highlights && parsed.highlights.length > 0) {
-                targetFix.highlights = Array.from(new Set([...(targetFix.highlights || []), ...parsed.highlights])).slice(0, 5);
-              }
-            } else {
-              targetFix.homeScore = parsedHome;
-              targetFix.awayScore = parsedAway;
-              targetFix.status = parsedStatus;
-              if (resolvedMinute) {
-                targetFix.time = resolvedMinute;
-              }
+            if (!hasRichStaticDatabase) {
+              if (isHeroStrictFuture || parsedStatus === 'SCHEDULED') {
+                targetFix.status = 'SCHEDULED';
+                targetFix.homeScore = undefined;
+                targetFix.awayScore = undefined;
+                if (parsed.highlights && parsed.highlights.length > 0) {
+                  targetFix.highlights = Array.from(
+                    new Set([...(targetFix.highlights || []), ...parsed.highlights])
+                  ).slice(0, 5);
+                }
+              } else {
+                targetFix.homeScore = parsedHome;
+                targetFix.awayScore = parsedAway;
+                targetFix.status = parsedStatus;
+                if (resolvedMinute) {
+                  targetFix.time = resolvedMinute;
+                }
 
-              // Merge Groq goalEvents & cardEvents into detailedEvents & events (strictly reject hallucinated/placeholder assists)
-              const invalidAssistTokens = new Set(['tidak ada', 'none', 'null', 'n/a', '-', 'rebound', 'penalti', 'penalty', 'bola liar', 'tanpa assist']);
-              const groqDetailed: MatchEventItem[] = [];
-              if (Array.isArray(parsed.goalEvents)) {
-                for (const ge of parsed.goalEvents) {
-                  if (ge?.player) {
-                    const cleanAssist = ge.assistBy ? ge.assistBy.trim() : '';
-                    const isValidAssist =
-                      cleanAssist.length >= 3 &&
-                      !invalidAssistTokens.has(cleanAssist.toLowerCase()) &&
-                      cleanAssist.toLowerCase() !== ge.player.trim().toLowerCase();
+                const invalidAssistTokens = new Set([
+                  'tidak ada',
+                  'none',
+                  'null',
+                  'n/a',
+                  '-',
+                  'rebound',
+                  'penalti',
+                  'penalty',
+                  'bola liar',
+                  'tanpa assist',
+                ]);
+                const groqDetailed: MatchEventItem[] = [];
+                if (Array.isArray(parsed.goalEvents)) {
+                  for (const ge of parsed.goalEvents) {
+                    if (ge?.player) {
+                      const cleanAssist = ge.assistBy ? ge.assistBy.trim() : '';
+                      const isValidAssist =
+                        cleanAssist.length >= 3 &&
+                        !invalidAssistTokens.has(cleanAssist.toLowerCase()) &&
+                        cleanAssist.toLowerCase() !== ge.player.trim().toLowerCase();
 
-                    groqDetailed.push({
-                      minute: ge.minute || "Gol'",
-                      type: 'goal',
-                      team: ge.team === 'home' || ge.team === 'away' ? ge.team : 'home',
-                      player: ge.player,
-                      assistBy: isValidAssist ? cleanAssist : undefined,
-                      detail: ge.detail || 'Gol Resmi Pertandingan',
-                    });
+                      groqDetailed.push({
+                        minute: ge.minute || "Gol'",
+                        type: 'goal',
+                        team: ge.team === 'home' || ge.team === 'away' ? ge.team : 'home',
+                        player: ge.player,
+                        assistBy: isValidAssist ? cleanAssist : undefined,
+                        detail: ge.detail || 'Gol Resmi Pertandingan',
+                      });
+                    }
                   }
                 }
-              }
-              if (Array.isArray(parsed.cardEvents)) {
-                for (const ce of parsed.cardEvents) {
-                  if (ce?.player) {
-                    groqDetailed.push({
-                      minute: ce.minute || "Kartu'",
-                      type: ce.type === 'red_card' ? 'red_card' : 'yellow_card',
-                      team: ce.team === 'home' || ce.team === 'away' ? ce.team : 'home',
-                      player: ce.player,
-                      detail: ce.detail || 'Pelanggaran di Lapangan',
-                    });
+                if (Array.isArray(parsed.cardEvents)) {
+                  for (const ce of parsed.cardEvents) {
+                    if (ce?.player) {
+                      groqDetailed.push({
+                        minute: ce.minute || "Kartu'",
+                        type: ce.type === 'red_card' ? 'red_card' : 'yellow_card',
+                        team: ce.team === 'home' || ce.team === 'away' ? ce.team : 'home',
+                        player: ce.player,
+                        detail: ce.detail || 'Pelanggaran di Lapangan',
+                      });
+                    }
                   }
                 }
-              }
 
-              if (groqDetailed.length > 0) {
-                targetFix.detailedEvents = groqDetailed;
-                const goalList = groqDetailed
-                  .filter((e) => e.type === 'goal')
-                  .map((e) => `${e.player} ${e.minute}`);
-                if (goalList.length > 0) {
-                  targetFix.scorers = goalList;
+                if (groqDetailed.length > 0) {
+                  targetFix.detailedEvents = groqDetailed;
+                  const goalList = groqDetailed
+                    .filter((e) => e.type === 'goal')
+                    .map((e) => `${e.player} ${e.minute}`);
+                  if (goalList.length > 0) {
+                    targetFix.scorers = goalList;
+                  }
                 }
-              }
 
-              if (Array.isArray(parsed.highlights) && parsed.highlights.length > 0) {
-                targetFix.highlights = parsed.highlights;
-              }
+                if (Array.isArray(parsed.highlights) && parsed.highlights.length > 0) {
+                  targetFix.highlights = parsed.highlights;
+                }
 
-              // Build clean timeline events if Groq extracted goal/card/highlights
-              if (groqDetailed.length > 0 || (parsed.highlights && parsed.highlights.length > 0)) {
-                const synthesizedTimeline: Array<{
-                  minute: string;
-                  type: 'goal' | 'card' | 'sub' | 'chance';
-                  text: string;
-                }> = [
-                  {
-                    minute: "1'",
-                    type: 'chance',
-                    text: `Kick-off ${targetFix.homeTeam} vs ${targetFix.awayTeam}`,
-                  },
-                ];
+                if (groqDetailed.length > 0 || (parsed.highlights && parsed.highlights.length > 0)) {
+                  const synthesizedTimeline: Array<{
+                    minute: string;
+                    type: 'goal' | 'card' | 'sub' | 'chance';
+                    text: string;
+                  }> = [
+                    {
+                      minute: "1'",
+                      type: 'chance',
+                      text: `Kick-off ${targetFix.homeTeam} vs ${targetFix.awayTeam}`,
+                    },
+                  ];
 
-                for (const de of groqDetailed) {
-                  synthesizedTimeline.push({
-                    minute: de.minute,
-                    type: de.type === 'goal' ? 'goal' : 'card',
-                    text:
-                      de.type === 'goal'
-                        ? `GOOOL! ${de.player} mencetak gol (${de.detail || 'Gol Resmi'})`
-                        : `${de.type === 'red_card' ? 'Kartu Merah' : 'Kartu Kuning'}: ${de.player}`,
-                  });
+                  for (const de of groqDetailed) {
+                    synthesizedTimeline.push({
+                      minute: de.minute,
+                      type: de.type === 'goal' ? 'goal' : 'card',
+                      text:
+                        de.type === 'goal'
+                          ? `GOOOL! ${de.player} mencetak gol (${de.detail || 'Gol Resmi'})`
+                          : `${de.type === 'red_card' ? 'Kartu Merah' : 'Kartu Kuning'}: ${de.player}`,
+                    });
+                  }
+
+                  if (parsedStatus === 'FINISHED') {
+                    synthesizedTimeline.push({
+                      minute: 'FT',
+                      type: 'chance',
+                      text: `Peluit panjang! ${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (Full Time)`,
+                    });
+                  }
+
+                  targetFix.events = synthesizedTimeline;
+                }
+
+                if (
+                  Array.isArray(parsed.possession) &&
+                  parsed.possession.length === 2 &&
+                  !targetFix.statsSummary
+                ) {
+                  const yellowHome = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'home').length;
+                  const yellowAway = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'away').length;
+                  const redHome = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'home').length;
+                  const redAway = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'away').length;
+                  const stats: MatchStatsSummary = {
+                    possession: [Number(parsed.possession[0]) || 50, Number(parsed.possession[1]) || 50],
+                    shotsOnTarget: [Math.max(parsedHome, 3), Math.max(parsedAway, 3)],
+                    totalShots: [Math.max(parsedHome * 2 + 4, 8), Math.max(parsedAway * 2 + 4, 8)],
+                    passAccuracy: [82, 82],
+                    corners: [4, 4],
+                    fouls: [11, 11],
+                    yellowCards: [yellowHome, yellowAway],
+                    redCards: [redHome, redAway],
+                    saves: [3, 3],
+                  };
+                  targetFix.statsSummary = stats;
                 }
 
                 if (parsedStatus === 'FINISHED') {
-                  synthesizedTimeline.push({
-                    minute: 'FT',
-                    type: 'chance',
-                    text: `Peluit panjang! ${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (Full Time)`,
-                  });
+                  targetFix.aggregateScore = `${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (FT)`;
                 }
 
-                targetFix.events = synthesizedTimeline;
-                liveData.liveMatch.keyEvents = synthesizedTimeline;
+                savePersistedFixturePatch(targetFix, 'Groq LPU + Google News RSS');
               }
-
-              if (
-                Array.isArray(parsed.possession) &&
-                parsed.possession.length === 2 &&
-                !targetFix.statsSummary
-              ) {
-                const yellowHome = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'home').length;
-                const yellowAway = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'away').length;
-                const redHome = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'home').length;
-                const redAway = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'away').length;
-                const stats: MatchStatsSummary = {
-                  possession: [Number(parsed.possession[0]) || 50, Number(parsed.possession[1]) || 50],
-                  shotsOnTarget: [Math.max(parsedHome, 3), Math.max(parsedAway, 3)],
-                  totalShots: [Math.max(parsedHome * 2 + 4, 8), Math.max(parsedAway * 2 + 4, 8)],
-                  passAccuracy: [82, 82],
-                  corners: [4, 4],
-                  fouls: [11, 11],
-                  yellowCards: [yellowHome, yellowAway],
-                  redCards: [redHome, redAway],
-                  saves: [3, 3],
-                };
-                targetFix.statsSummary = stats;
-              }
-
-              if (parsedStatus === 'FINISHED') {
-                targetFix.aggregateScore = `${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (FT)`;
-              }
-
-              // Persist live & finished match results permanently to disk/tmp store!
-              savePersistedFixturePatch(targetFix, 'Groq LPU + Google News RSS');
             }
           }
 
-          // REFACTOR: Generic Autonomous Fixture Patcher (prioritizes LIVE / today / latest fixture matching opponent)
+          // Generic Autonomous Fixture Patcher (memprioritaskan laga aktif/hari ini/terbaru)
           if (parsed.fixtureUpdates && Array.isArray(parsed.fixtureUpdates)) {
             for (const update of parsed.fixtureUpdates) {
               if (!update || !update.opponent) continue;
@@ -2281,7 +2288,6 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               );
               if (candidates.length === 0) continue;
 
-              // Pick today's/live match or latest chronological fixture instead of stale leg 1 match
               candidates.sort((a, b) => {
                 const aScore = a.status === 'LIVE' ? 3 : isFixtureTodayWib(a.date, now) ? 2 : 0;
                 const bScore = b.status === 'LIVE' ? 3 : isFixtureTodayWib(b.date, now) ? 2 : 0;
@@ -2303,9 +2309,11 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   continue;
                 }
 
-                // Do not clobber rich static database results for past matches
-                const hasRichStaticEvents = Boolean(target.detailedEvents && target.detailedEvents.length > 0 && target.status === 'FINISHED');
-                if (hasRichStaticEvents) continue;
+                const baseline = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === target.id);
+                const hasRichStatic = Boolean(
+                  baseline?.status === 'FINISHED' && baseline.detailedEvents && baseline.detailedEvents.length > 0
+                );
+                if (hasRichStatic) continue;
 
                 if (update.status) target.status = update.status;
                 if (typeof update.homeScore === 'number') target.homeScore = update.homeScore;
@@ -2321,23 +2329,237 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               }
             }
           }
-
-          cachedLiveInference = {
-            matchId: currentHeroMatch.id,
-            timestamp: Date.now(),
-            status: parsedStatus,
-            homeScore: parsedHome,
-            awayScore: parsedAway,
-            liveMinute: parsed.liveMinute || null,
-            bulletin: cleanBulletin,
-            headlines: liveGoogleHeadlines,
-          };
         }
       }
     } catch (err) {
       console.warn('Groq live collector background extraction fallback:', err);
     }
   }
+
+  // 6. POST-INFERENCE AGGREGATION: Kalkulasi Top Scorer, Klasemen Live, Skuad & Buletin dari dynamicFixtures terbaru!
+  const dynamicTopScorers = computeDynamicTopScorers(dynamicFixtures, liveGoogleHeadlines);
+
+  const liga1LiveDeltas = buildDynamicStandingsDeltas(dynamicFixtures, 'liga1');
+  const aclLiveDeltas = buildDynamicStandingsDeltas(dynamicFixtures, 'acl2');
+  const shopeeLiveDeltas = buildDynamicStandingsDeltas(dynamicFixtures, 'shopee_cup');
+
+  let calculatedStandings: LeagueStandingRow[] = computeSortedStandings(
+    BRI_LIGA_1_STANDINGS_2026_2027,
+    liga1LiveDeltas
+  );
+  if (serpApiSnapshot?.liga1Rows && serpApiSnapshot.liga1Rows.length > 0) {
+    calculatedStandings = calculatedStandings.map((row) => {
+      const matched = serpApiSnapshot.liga1Rows?.find((sr) =>
+        teamMatchesFixtureName(sr.name, row.team)
+      );
+      if (!matched) return row;
+      return {
+        ...row,
+        rank: matched.rank,
+        played: matched.played,
+        won: matched.won,
+        drawn: matched.drawn,
+        lost: matched.lost,
+        gd: matched.gd,
+        points: matched.points,
+      };
+    });
+    calculatedStandings.sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.gd !== a.gd) return b.gd - a.gd;
+      return a.rank - b.rank;
+    });
+    calculatedStandings = calculatedStandings.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+    }));
+  }
+
+  const calculatedAcl: GroupTeam[] = computeSortedGroupStandings(
+    ACL_GROUP_STANDINGS_2026_2027,
+    aclLiveDeltas
+  );
+  const calculatedShopeeCup: GroupTeam[] = computeSortedGroupStandings(
+    SHOPEE_CUP_STANDINGS_2026_2027,
+    shopeeLiveDeltas
+  );
+
+  const persibInStandings = calculatedStandings.find(
+    (c) => c.isPersib || c.team.toLowerCase().includes('persib')
+  );
+
+  const activeLiveFixture = dynamicFixtures.find((f) => f.status === 'LIVE');
+  const todayMatch = dynamicFixtures.find(
+    (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
+  );
+  const allFinished = dynamicFixtures
+    .filter((f) => f.status === 'FINISHED')
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
+      return da - db;
+    });
+  const latestFinished =
+    allFinished.length > 0 ? allFinished[allFinished.length - 1] : dynamicFixtures[0];
+  const allUpcoming = dynamicFixtures
+    .filter((f) => f.status === 'SCHEDULED' && !isFixtureTodayWib(f.date, now))
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  const upcomingMatch = allUpcoming[0] || dynamicFixtures[dynamicFixtures.length - 1];
+
+  const currentHeroMatch =
+    activeLiveFixture || todayMatch || latestFinished || upcomingMatch || dynamicFixtures[0];
+  const isCurrentlyLive = Boolean(activeLiveFixture);
+  const isHeroToday = Boolean(todayMatch && currentHeroMatch.id === todayMatch.id);
+
+  let currentStageName = '';
+  let dynamicBulletin = '';
+
+  if (isCurrentlyLive) {
+    currentStageName = `🔴 SEDANG BERLANGSUNG: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.roundOrWeek})`;
+    dynamicBulletin =
+      groqExtractedBulletin ||
+      `🔴 [LIVE ${currentHeroMatch.tournament.toUpperCase()}] Sedang Berlangsung! ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} memasuki menit ${currentHeroMatch.time}. Skor sementara: ${currentHeroMatch.homeScore ?? 0} - ${currentHeroMatch.awayScore ?? 0}.`;
+  } else if (isHeroToday) {
+    currentStageName = `⚡ HARI INI: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.time})`;
+    dynamicBulletin =
+      groqExtractedBulletin ||
+      `⚡ [MATCHDAY HARI INI] ${currentHeroMatch.tournament}: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.date} • Kick-off ${currentHeroMatch.time} di ${currentHeroMatch.venue}).`;
+  } else {
+    currentStageName = `⭐ Jadwal Laga Terdekat: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date})`;
+    dynamicBulletin =
+      groqExtractedBulletin ||
+      `⭐ [HASIL TERKINI] ${latestFinished.homeTeam} ${latestFinished.homeScore ?? 0} - ${latestFinished.awayScore ?? 0} ${latestFinished.awayTeam}. Jadwal Berikutnya: ${upcomingMatch.homeTeam} vs ${upcomingMatch.awayTeam} (${upcomingMatch.date} • ${upcomingMatch.time}).`;
+  }
+
+  const heroEvents =
+    currentHeroMatch?.events && currentHeroMatch.events.length > 0
+      ? currentHeroMatch.events.map((ev) => ({ minute: ev.minute, type: ev.type, text: ev.text }))
+      : [
+          {
+            minute: 'Pra-Laga',
+            type: 'chance' as const,
+            text: `Persiapan pertandingan resmi ${currentHeroMatch.roundOrWeek} di ${currentHeroMatch.venue}.`,
+          },
+          {
+            minute: 'Kick-off',
+            type: 'chance' as const,
+            text: `Jadwal kick-off pertandingan: ${currentHeroMatch.time}.`,
+          },
+        ];
+
+  const liveData: GroqSuppliedData = {
+    lastUpdated: nowWib,
+    source: `${currentHeroMatch.tournament} (Google News RSS + Groq LPU Autonomous Pipeline)`,
+    engine: 'Groq LPU Autonomous Live Collector Agent',
+    inferenceTimeMs: Date.now() - startTime,
+    dataPipelineStatus: 'operational',
+    summaryBulletin: dynamicBulletin,
+    multiCompetitionFeeds: multiFeeds,
+    currentStageName,
+    liveMatch: {
+      isLive: isCurrentlyLive,
+      tournament: currentHeroMatch.tournament || 'Super League 2026/2027',
+      matchweek: currentHeroMatch.roundOrWeek || 'Jadwal Resmi Pertandingan',
+      homeTeam: currentHeroMatch.homeTeam,
+      awayTeam: currentHeroMatch.awayTeam,
+      homeScore: currentHeroMatch.homeScore ?? 0,
+      awayScore: currentHeroMatch.awayScore ?? 0,
+      liveMinute: isCurrentlyLive
+        ? currentHeroMatch.time || 'LIVE'
+        : isHeroToday
+        ? 'HARI INI'
+        : 'FT',
+      aggregateScore:
+        currentHeroMatch.aggregateScore ||
+        `${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam}`,
+      venue: currentHeroMatch.venue,
+      statusText: isCurrentlyLive
+        ? `SEDANG BERLANGSUNG (LIVE) - ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam}`
+        : isHeroToday
+        ? `MATCHDAY HARI INI - Kick-off ${currentHeroMatch.time} (${currentHeroMatch.venue})`
+        : `SELESAI (FULL TIME) - ${currentHeroMatch.homeTeam} ${currentHeroMatch.homeScore ?? 0} - ${
+            currentHeroMatch.awayScore ?? 0
+          } ${currentHeroMatch.awayTeam}`,
+      qualificationScenario:
+        currentHeroMatch.aggregateScore ||
+        `Update otomatis ${currentHeroMatch.roundOrWeek} tersinkronisasi dari pelaporan lapangan.`,
+      keyEvents: heroEvents,
+    },
+    matchCenter: {
+      tournament: currentHeroMatch.tournament || 'Super League 2026/2027 & Asia',
+      latestResult: {
+        matchweek: latestFinished?.roundOrWeek || 'Laga Terakhir Selesai',
+        opponent: latestFinished
+          ? latestFinished.homeTeam.includes('PERSIB')
+            ? latestFinished.awayTeam
+            : latestFinished.homeTeam
+          : 'Lawan',
+        score: latestFinished
+          ? `${latestFinished.homeScore ?? 0} - ${latestFinished.awayScore ?? 0}`
+          : '0 - 0',
+        scorers:
+          latestFinished?.highlights && latestFinished.highlights.length > 0
+            ? latestFinished.highlights
+            : ['Hasil resmi terverifikasi kompetisi 2026/2027'],
+        venue: latestFinished?.venue || 'Stadion Gelora Bandung Lautan Api (GBLA)',
+      },
+      nextFixture: {
+        matchweek: upcomingMatch?.roundOrWeek || 'Jadwal Pertandingan Berikutnya',
+        opponent: upcomingMatch
+          ? upcomingMatch.homeTeam.includes('PERSIB')
+            ? upcomingMatch.awayTeam
+            : upcomingMatch.homeTeam
+          : 'Lawan Berikutnya',
+        date: upcomingMatch ? `${upcomingMatch.date} • ${upcomingMatch.time}` : 'Segera Diumumkan',
+        venue: upcomingMatch?.venue || 'Stadion Laga',
+      },
+    },
+    leagueStandings: {
+      persibRank: persibInStandings?.rank ?? 4,
+      persibPoints: persibInStandings?.points ?? 19,
+      persibGD: persibInStandings?.gd ?? 6,
+      topClubs: calculatedStandings.slice(0, 5),
+      allClubs: calculatedStandings,
+    },
+    fixtures: dynamicFixtures,
+    aclStandings: calculatedAcl,
+    shopeeCupStandings: calculatedShopeeCup,
+    topScorers: dynamicTopScorers,
+    players: computeDynamicPlayerStats(
+      OFFICIAL_SQUAD_2026_2027,
+      dynamicFixtures,
+      dynamicTopScorers
+    ),
+    squadMedical: {
+      fitPlayersCount: OFFICIAL_SQUAD_2026_2027.filter((p: Player) => p.fitness.status === 'fit')
+        .length,
+      injuredPlayersCount: OFFICIAL_SQUAD_2026_2027.filter(
+        (p: Player) => p.fitness.status !== 'fit'
+      ).length,
+      medicalBulletins: OFFICIAL_SQUAD_2026_2027.filter(
+        (p: Player) => p.fitness.status !== 'fit'
+      ).map((p: Player) => ({
+        name: p.name,
+        status: p.fitness.status,
+        condition: p.fitness.injuryType || 'Pemulihan Fisik',
+      })),
+    },
+    financialFFP: {
+      squadValue: FINANCIAL_OVERVIEW_2026_2027.totalSquadValue,
+      wageToRevenueRatio: FINANCIAL_OVERVIEW_2026_2027.wageToRevenueRatio,
+      complianceScore: FINANCIAL_OVERVIEW_2026_2027.ffpComplianceScore,
+    },
+  };
+
+  cachedSupplyPayload = {
+    data: liveData,
+    timestamp: Date.now(),
+    isLiveWindow: Boolean(isCurrentlyLive || isLiveMatchdayWindow),
+  };
 
   return liveData;
 }

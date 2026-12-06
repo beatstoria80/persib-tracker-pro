@@ -416,88 +416,78 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
 
   const lastVerifiedDate = 'AFC Live Center & Google Sports (Real-Time)';
 
+  interface GroqApiPayload {
+    lastUpdated?: string;
+    summaryBulletin?: string;
+    multiCompetitionFeeds?: FeedNewsItem[];
+    leagueStandings?: { allClubs?: LeagueStandingRow[] };
+    aclStandings?: GroupTeam[];
+    shopeeCupStandings?: GroupTeam[];
+    topScorers?: Record<'liga1' | 'acl2' | 'shopee', TopScorerEntry[]>;
+    fixtures?: MatchFixture[];
+    players?: Player[];
+    financialFFP?: { squadValue?: string; wageToRevenueRatio?: string; complianceScore?: number };
+  }
+
+  const applyLivePayload = useCallback((payload: GroqApiPayload) => {
+    if (payload.leagueStandings?.allClubs && Array.isArray(payload.leagueStandings.allClubs)) {
+      setLiga1Standings([...payload.leagueStandings.allClubs]);
+    }
+    if (payload.aclStandings && Array.isArray(payload.aclStandings)) {
+      setAclStandings([...payload.aclStandings]);
+    }
+    if (payload.shopeeCupStandings && Array.isArray(payload.shopeeCupStandings)) {
+      setShopeeCupStandings([...payload.shopeeCupStandings]);
+    }
+    if (payload.topScorers) {
+      setTopScorers(payload.topScorers);
+    }
+    if (payload.fixtures && Array.isArray(payload.fixtures)) {
+      setFixtures(mergeAndPersistFixtures(payload.fixtures));
+    }
+    if (payload.players && Array.isArray(payload.players)) {
+      setPlayers([...payload.players]);
+    }
+    if (payload.financialFFP) {
+      setFinancialOverview((prev) => ({
+        ...prev,
+        totalSquadValue: payload.financialFFP?.squadValue || prev.totalSquadValue,
+        wageToRevenueRatio: payload.financialFFP?.wageToRevenueRatio || prev.wageToRevenueRatio,
+        ffpComplianceScore: payload.financialFFP?.complianceScore || prev.ffpComplianceScore,
+      }));
+    }
+    if (payload.summaryBulletin) {
+      setGroqBulletin(payload.summaryBulletin);
+    }
+    if (payload.multiCompetitionFeeds && payload.multiCompetitionFeeds.length > 0) {
+      setMultiCompetitionFeeds(payload.multiCompetitionFeeds);
+      try {
+        localStorage.removeItem('persib_live_feeds_cache_v2');
+        localStorage.setItem(
+          'persib_live_feeds_cache_v3',
+          JSON.stringify({
+            timestamp: Date.now(),
+            feeds: payload.multiCompetitionFeeds,
+          })
+        );
+      } catch {}
+    }
+
+    const nowTime =
+      payload.lastUpdated ||
+      new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
+    setLastSyncedAt(nowTime);
+  }, []);
+
   const triggerGroqDataSync = useCallback(async () => {
     setIsGroqSyncing(true);
     try {
-      const res = await fetch(`/api/groq-agent?t=${Date.now()}`);
+      const res = await fetch('/api/groq-agent?refresh=1');
       if (res.ok) {
         const json = await res.json();
-        const payload = json?.data;
+        const payload = json?.data as GroqApiPayload | undefined;
         if (payload) {
-          // 1. Sinkronisasi Data Klasemen Real-Time (Liga 1, ACL Two, Shopee Cup)
-          if (payload.leagueStandings?.allClubs && Array.isArray(payload.leagueStandings.allClubs)) {
-            setLiga1Standings([...payload.leagueStandings.allClubs]);
-          }
-          if (payload.aclStandings && Array.isArray(payload.aclStandings)) {
-            setAclStandings([...payload.aclStandings]);
-          }
-          if (payload.shopeeCupStandings && Array.isArray(payload.shopeeCupStandings)) {
-            setShopeeCupStandings([...payload.shopeeCupStandings]);
-          }
-          if (payload.topScorers) {
-            setTopScorers(payload.topScorers);
-          }
-
-          // 2. Sinkronisasi Jadwal & Hasil Pertandingan dengan Client Persistence Shield
-          if (payload.fixtures && Array.isArray(payload.fixtures)) {
-            setFixtures(mergeAndPersistFixtures(payload.fixtures));
-          }
-
-          // 3. Sinkronisasi Skuad Pemain & Medis (Fitness Live Updates)
-          if (payload.players && Array.isArray(payload.players)) {
-            setPlayers([...payload.players]);
-          } else {
-            setPlayers((prev) =>
-              prev.map((p) => {
-                if (p.id.includes('peralta')) {
-                  return {
-                    ...p,
-                    fitness: {
-                      ...p.fitness,
-                      percentage: 100,
-                      notes: 'Kondisi 100% prima dan siap tempur. Sah dan bebas bermain di ajang Asia (ACL Two vs FC Seoul & Shopee Cup).',
-                    },
-                  };
-                }
-                return p;
-              })
-            );
-          }
-
-          // 4. Sinkronisasi Data Finansial & FFP
-          if (payload.financialFFP) {
-            setFinancialOverview((prev) => ({
-              ...prev,
-              totalSquadValue: payload.financialFFP.squadValue || prev.totalSquadValue,
-              wageToRevenueRatio: payload.financialFFP.wageToRevenueRatio || prev.wageToRevenueRatio,
-              ffpComplianceScore: payload.financialFFP.complianceScore || prev.ffpComplianceScore,
-            }));
-          }
-
-          // 5. Sinkronisasi Teks Intelijen AI & Live Time Ticker
-          if (payload.summaryBulletin) {
-            setGroqBulletin(payload.summaryBulletin);
-          }
-          if (payload.multiCompetitionFeeds && payload.multiCompetitionFeeds.length > 0) {
-            setMultiCompetitionFeeds(payload.multiCompetitionFeeds);
-            try {
-              localStorage.removeItem('persib_live_feeds_cache_v2');
-              localStorage.setItem(
-                'persib_live_feeds_cache_v3',
-                JSON.stringify({
-                  timestamp: Date.now(),
-                  feeds: payload.multiCompetitionFeeds,
-                })
-              );
-            } catch {}
-          }
-
-          const nowTime =
-            payload.lastUpdated ||
-            new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
-          setLastSyncedAt(nowTime);
-
-          // 6. Feedback Visual Responsif
+          applyLivePayload(payload);
           setSyncFeedback('Data seluruh 4 fitur (Klasemen, Jadwal, Skuad & Finansial) berhasil diperbarui real-time!');
           setTimeout(() => setSyncFeedback(null), 3500);
         }
@@ -509,59 +499,23 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsGroqSyncing(false);
     }
-  }, []);
+  }, [applyLivePayload]);
 
   useEffect(() => {
     let isSubscribed = true;
 
+    // CDN-cacheable background sync so 1,000+ concurrent live users share Vercel Edge CDN cleanly
     const syncBackground = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
       try {
-        const res = await fetch(`/api/groq-agent?t=${Date.now()}`);
+        const res = await fetch('/api/groq-agent');
         if (res.ok && isSubscribed) {
           const json = await res.json();
-          const payload = json?.data;
+          const payload = json?.data as GroqApiPayload | undefined;
           if (payload) {
-            if (payload.leagueStandings?.allClubs && Array.isArray(payload.leagueStandings.allClubs)) {
-              setLiga1Standings([...payload.leagueStandings.allClubs]);
-            }
-            if (payload.aclStandings && Array.isArray(payload.aclStandings)) {
-              setAclStandings([...payload.aclStandings]);
-            }
-            if (payload.shopeeCupStandings && Array.isArray(payload.shopeeCupStandings)) {
-              setShopeeCupStandings([...payload.shopeeCupStandings]);
-            }
-            if (payload.topScorers) {
-              setTopScorers(payload.topScorers);
-            }
-            if (payload.fixtures && Array.isArray(payload.fixtures)) {
-              setFixtures(mergeAndPersistFixtures(payload.fixtures));
-            }
-            if (payload.players && Array.isArray(payload.players)) {
-              setPlayers([...payload.players]);
-            }
-            if (payload.financialFFP) {
-              setFinancialOverview((prev) => ({
-                ...prev,
-                totalSquadValue: payload.financialFFP.squadValue || prev.totalSquadValue,
-                wageToRevenueRatio: payload.financialFFP.wageToRevenueRatio || prev.wageToRevenueRatio,
-                ffpComplianceScore: payload.financialFFP.complianceScore || prev.ffpComplianceScore,
-              }));
-            }
-            if (payload.summaryBulletin) {
-              setGroqBulletin(payload.summaryBulletin);
-            }
-            if (payload.multiCompetitionFeeds && payload.multiCompetitionFeeds.length > 0) {
-              setMultiCompetitionFeeds(payload.multiCompetitionFeeds);
-              try {
-                localStorage.setItem(
-                  'persib_live_feeds_cache_v2',
-                  JSON.stringify(payload.multiCompetitionFeeds)
-                );
-              } catch {}
-            }
-            if (payload.lastUpdated) {
-              setLastSyncedAt(payload.lastUpdated);
-            }
+            applyLivePayload(payload);
           }
         }
       } catch (e) {
@@ -569,25 +523,40 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    // Fast initial fetch for dedicated live Persib feeds from Google News RSS
-    fetch(`/api/feeds?t=${Date.now()}`)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncBackground();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    // Fast CDN-cached initial fetch for dedicated live Persib feeds from Google News RSS
+    fetch('/api/feeds')
       .then((r) => r.json())
       .then((res) => {
         if (res?.success && Array.isArray(res.feeds) && res.feeds.length > 0 && isSubscribed) {
           setMultiCompetitionFeeds(res.feeds);
           try {
-            localStorage.setItem('persib_live_feeds_cache_v2', JSON.stringify(res.feeds));
+            localStorage.setItem(
+              'persib_live_feeds_cache_v3',
+              JSON.stringify({
+                timestamp: Date.now(),
+                feeds: res.feeds,
+              })
+            );
           } catch {}
         }
       })
       .catch(() => {});
 
-    // Trigger initial background fetch asynchronously & poll every 5s for live match updates (backed by 8s server cache)
+    // Trigger initial background fetch asynchronously & poll every 15s (aligned with CDN & server singleflight cache)
     const timeout = setTimeout(() => {
       syncBackground();
     }, 100);
 
-    const interval = setInterval(syncBackground, 5000);
+    const interval = setInterval(syncBackground, 15000);
 
     // 1-second fallback minute ticker ONLY when server has not provided a specific live minute (e.g. generic "LIVE")
     const liveClockInterval = setInterval(() => {
@@ -625,8 +594,11 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
       clearTimeout(timeout);
       clearInterval(interval);
       clearInterval(liveClockInterval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
-  }, []);
+  }, [applyLivePayload]);
 
   const toggleMode = () => {
     setMode((prev: AppThemeState) => {

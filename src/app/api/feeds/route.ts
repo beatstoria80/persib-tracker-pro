@@ -20,12 +20,19 @@ export async function GET() {
       }) + ' WIB';
 
     const feeds = await fetchMultiCompetitionLiveFeeds(nowWib);
-    return NextResponse.json({
-      success: true,
-      count: feeds.length,
-      feeds,
-      updatedAt: nowWib,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        count: feeds.length,
+        feeds,
+        updatedAt: nowWib,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300',
+        },
+      }
+    );
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Internal Server Error';
     return NextResponse.json(
