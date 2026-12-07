@@ -1472,27 +1472,27 @@ export function getClubLogo(teamName: string): string {
 }
 
 // =========================================================================
-// KLASEMEN RESMI SUPER LEAGUE 2026/2027 (FAKTUAL SETELAH PEKAN 10 SELESAI)
+// KLASEMEN RESMI BRI SUPER LEAGUE 2026/2027 (FALLBACK FAKTUAL PEKAN 12 • I-LEAGUE)
 // =========================================================================
 export const BRI_LIGA_1_STANDINGS_2026_2027: LeagueStandingRow[] = [
-  { rank: 1, team: 'Persija', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14107.png', played: 10, won: 7, drawn: 1, lost: 2, gf: 20, ga: 8, gd: 12, points: 22, form: ['W', 'W', 'W', 'D', 'W'] },
-  { rank: 2, team: 'Dewa United', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/72710.png', played: 10, won: 6, drawn: 2, lost: 2, gf: 16, ga: 13, gd: 3, points: 20, form: ['W', 'D', 'L', 'W', 'W'] },
-  { rank: 3, team: 'Bali United', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/49425.png', played: 10, won: 6, drawn: 1, lost: 3, gf: 27, ga: 11, gd: 16, points: 19, form: ['L', 'W', 'W', 'W', 'L'] },
-  { rank: 4, team: 'Persib', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14105.png', played: 11, won: 6, drawn: 1, lost: 4, gf: 19, ga: 13, gd: 6, points: 19, isPersib: true, form: ['L', 'W', 'W', 'W', 'L'] },
-  { rank: 5, team: 'Madura United', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/41654.png', played: 10, won: 6, drawn: 1, lost: 3, gf: 16, ga: 11, gd: 5, points: 19, form: ['W', 'D', 'W', 'W', 'L'] },
-  { rank: 6, team: 'Persita', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14112.png', played: 10, won: 6, drawn: 3, lost: 1, gf: 20, ga: 12, gd: 8, points: 21, form: ['W', 'W', 'W', 'D', 'W'] },
-  { rank: 7, team: 'Garudayaksa', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/72710.png', played: 10, won: 4, drawn: 2, lost: 4, gf: 13, ga: 16, gd: -3, points: 14, form: ['L', 'W', 'D', 'L', 'W'] },
-  { rank: 8, team: 'Java United', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/31445.png', played: 9, won: 4, drawn: 1, lost: 4, gf: 14, ga: 11, gd: 3, points: 13, form: ['W', 'W', 'D', 'D', 'W'] },
-  { rank: 9, team: 'Persebaya', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/30677.png', played: 9, won: 3, drawn: 4, lost: 2, gf: 10, ga: 8, gd: 2, points: 13, form: ['W', 'D', 'L', 'W', 'L'] },
-  { rank: 10, team: 'Bhayangkara', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/31445.png', played: 9, won: 2, drawn: 6, lost: 1, gf: 12, ga: 11, gd: 1, points: 12, form: ['W', 'D', 'D', 'W', 'D'] },
-  { rank: 11, team: 'Arema FC', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/12971.png', played: 10, won: 3, drawn: 3, lost: 4, gf: 20, ga: 20, gd: 0, points: 12, form: ['L', 'L', 'W', 'L', 'W'] },
-  { rank: 12, team: 'Borneo FC', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/50276.png', played: 8, won: 3, drawn: 1, lost: 4, gf: 8, ga: 10, gd: -2, points: 10, form: ['L', 'W', 'L', 'W', 'L'] },
-  { rank: 13, team: 'PSM Makassar', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14104.png', played: 9, won: 2, drawn: 4, lost: 3, gf: 10, ga: 14, gd: -4, points: 10, form: ['D', 'D', 'L', 'D', 'W'] },
-  { rank: 14, team: 'Persik Kediri', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14106.png', played: 9, won: 3, drawn: 1, lost: 5, gf: 9, ga: 14, gd: -5, points: 10, form: ['L', 'L', 'D', 'W', 'L'] },
-  { rank: 15, team: 'Isenmulang Kalteng', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/38560.png', played: 9, won: 2, drawn: 0, lost: 7, gf: 4, ga: 16, gd: -12, points: 6, form: ['L', 'L', 'W', 'D', 'L'] },
-  { rank: 16, team: 'PSS Sleman', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/38560.png', played: 10, won: 1, drawn: 2, lost: 7, gf: 12, ga: 20, gd: -8, points: 5, form: ['L', 'D', 'L', 'L', 'W'] },
-  { rank: 17, team: 'PSIM Yogyakarta', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/70596.png', played: 9, won: 1, drawn: 2, lost: 6, gf: 6, ga: 14, gd: -8, points: 5, form: ['D', 'L', 'D', 'L', 'L'] },
-  { rank: 18, team: 'Persijap Jepara', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14108.png', played: 9, won: 0, drawn: 2, lost: 7, gf: 5, ga: 18, gd: -13, points: 2, form: ['L', 'D', 'L', 'L', 'D'] },
+  { rank: 1, team: 'Persija Jakarta', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/12.png', played: 12, won: 8, drawn: 2, lost: 2, gf: 25, ga: 10, gd: 15, points: 26, form: ['D', 'W', 'D', 'W', 'L'] },
+  { rank: 2, team: 'Persita', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/15.png', played: 12, won: 7, drawn: 3, lost: 2, gf: 25, ga: 17, gd: 8, points: 24, form: ['L', 'W', 'W', 'W', 'L'] },
+  { rank: 3, team: 'Dewa United', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/209.png', played: 12, won: 7, drawn: 3, lost: 2, gf: 20, ga: 14, gd: 6, points: 24, form: ['D', 'W', 'L', 'W', 'W'] },
+  { rank: 4, team: 'Bali United', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/71.png', played: 12, won: 7, drawn: 2, lost: 3, gf: 32, ga: 12, gd: 20, points: 23, form: ['D', 'W', 'L', 'W', 'W'] },
+  { rank: 5, team: 'PERSIB Bandung', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/11.png', played: 12, won: 7, drawn: 1, lost: 4, gf: 22, ga: 14, gd: 8, points: 22, isPersib: true, form: ['W', 'L', 'W', 'L', 'W'] },
+  { rank: 6, team: 'Madura United', logoUrl: 'https://assets.ileague.id/uploads/images/logo/95/h/50/40.png', played: 12, won: 6, drawn: 3, lost: 3, gf: 19, ga: 14, gd: 5, points: 21, form: ['D', 'D', 'L', 'W', 'W'] },
+  { rank: 7, team: 'Java United', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/31445.png', played: 12, won: 5, drawn: 5, lost: 2, gf: 18, ga: 14, gd: 4, points: 18, form: ['W', 'D', 'D', 'W', 'W'] },
+  { rank: 8, team: 'Arema FC', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/12971.png', played: 12, won: 5, drawn: 3, lost: 4, gf: 25, ga: 22, gd: 3, points: 18, form: ['W', 'W', 'W', 'L', 'L'] },
+  { rank: 9, team: 'Borneo FC', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/50276.png', played: 12, won: 5, drawn: 2, lost: 5, gf: 15, ga: 15, gd: 0, points: 17, form: ['W', 'W', 'L', 'D', 'D'] },
+  { rank: 10, team: 'Bhayangkara', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/31445.png', played: 12, won: 3, drawn: 7, lost: 2, gf: 13, ga: 15, gd: -2, points: 16, form: ['D', 'L', 'W', 'D', 'L'] },
+  { rank: 11, team: 'Persebaya', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/30677.png', played: 12, won: 3, drawn: 5, lost: 4, gf: 12, ga: 13, gd: -1, points: 14, form: ['L', 'L', 'D', 'L', 'D'] },
+  { rank: 12, team: 'Persik Kediri', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14106.png', played: 12, won: 4, drawn: 2, lost: 6, gf: 17, ga: 21, gd: -4, points: 14, form: ['W', 'L', 'D', 'L', 'L'] },
+  { rank: 13, team: 'Garudayaksa', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/72710.png', played: 12, won: 4, drawn: 2, lost: 6, gf: 14, ga: 23, gd: -9, points: 14, form: ['L', 'L', 'W', 'W', 'W'] },
+  { rank: 14, team: 'PSM Makassar', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14104.png', played: 12, won: 2, drawn: 6, lost: 4, gf: 12, ga: 19, gd: -7, points: 12, form: ['D', 'L', 'D', 'D', 'L'] },
+  { rank: 15, team: 'Isenmulang Kalteng', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/38560.png', played: 12, won: 3, drawn: 3, lost: 6, gf: 10, ga: 22, gd: -12, points: 10, form: ['L', 'W', 'D', 'W', 'L'] },
+  { rank: 16, team: 'PSIM Yogyakarta', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/70596.png', played: 12, won: 2, drawn: 3, lost: 7, gf: 10, ga: 18, gd: -8, points: 9, form: ['L', 'W', 'D', 'L', 'W'] },
+  { rank: 17, team: 'PSS Sleman', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/38560.png', played: 12, won: 2, drawn: 2, lost: 8, gf: 17, ga: 26, gd: -9, points: 8, form: ['W', 'L', 'L', 'D', 'L'] },
+  { rank: 18, team: 'Persijap Jepara', logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/14108.png', played: 12, won: 0, drawn: 2, lost: 10, gf: 8, ga: 25, gd: -17, points: 2, form: ['L', 'L', 'L', 'L', 'D'] },
 ];
 
 // =========================================================================
@@ -2687,11 +2687,11 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     homeLogo: 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
     awayLogo: 'https://img.a.transfermarkt.technology/wappen/head/38560.png',
     date: '14 Desember 2026',
-    time: '19:30 WIB',
+    time: '19:00 WIB',
     venue: 'Stadion Gelora Bandung Lautan Api (GBLA) (Live Indosiar / Vidio)',
     status: 'SCHEDULED',
     highlights: [
-      'Laga kandang penting menyambut Super Elja di Bandung (Senin, 14 Des 2026 • 19:30 WIB)',
+      'Laga kandang penting menyambut Super Elja di Bandung sesuai jadwal resmi I-League (Senin, 14 Des 2026 • 19:00 WIB)',
     ],
   },
   {
