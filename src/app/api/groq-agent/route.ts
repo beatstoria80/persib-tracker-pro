@@ -12,7 +12,13 @@ export const revalidate = 0;
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const forceRefresh = searchParams.get('refresh') === '1';
+    const wantsRefresh = searchParams.get('refresh') === '1';
+    const cronSecret = process.env.CRON_SECRET;
+    const isAuthorizedInternal =
+      (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) ||
+      (!cronSecret && process.env.NODE_ENV !== 'production');
+    const forceRefresh = Boolean(wantsRefresh && isAuthorizedInternal);
+
     const liveData = await supplyLiveClubData({ forceRefresh });
     return NextResponse.json(
       {
@@ -24,7 +30,7 @@ export async function GET(request: Request) {
         headers: {
           'Cache-Control': forceRefresh
             ? 'private, no-cache, no-store, max-age=0'
-            : 'public, s-maxage=12, stale-while-revalidate=24',
+            : 'public, s-maxage=15, stale-while-revalidate=30',
         },
       }
     );

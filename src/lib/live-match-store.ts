@@ -180,7 +180,19 @@ export function savePersistedFixturePatch(
     fixture.highlights.length > 0
       ? fixture.highlights
       : existing?.highlights;
-  const nextStats = fixture.statsSummary || existing?.statsSummary;
+  const isFakeStats = (s?: MatchStatsSummary): boolean =>
+    Boolean(
+      s &&
+        s.possession[0] === 50 &&
+        s.possession[1] === 50 &&
+        s.passAccuracy[0] === 82 &&
+        s.passAccuracy[1] === 82 &&
+        s.corners[0] === 4 &&
+        s.corners[1] === 4 &&
+        s.fouls[0] === 11 &&
+        s.fouls[1] === 11
+    );
+  const nextStats = fixture.statsSummary || (!isFakeStats(existing?.statsSummary) ? existing?.statsSummary : undefined);
   const nextScorers =
     fixture.scorers &&
     fixture.scorers.length >= (existing?.scorers?.length ?? 0) &&

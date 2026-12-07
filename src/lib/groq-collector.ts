@@ -240,11 +240,34 @@ export function isFixtureInFuture(fixtureDateStr: string, timeStr?: string, nowU
   return diffMinutes < -15;
 }
 
+function isFakePlaceholderStats(s?: MatchStatsSummary): boolean {
+  if (!s) return false;
+  return (
+    s.possession[0] === 50 &&
+    s.possession[1] === 50 &&
+    s.passAccuracy[0] === 82 &&
+    s.passAccuracy[1] === 82 &&
+    s.corners[0] === 4 &&
+    s.corners[1] === 4 &&
+    s.fouls[0] === 11 &&
+    s.fouls[1] === 11
+  );
+}
+
+function fixtureNeedsHydration(f: MatchFixture): boolean {
+  const missingScore = typeof f.homeScore !== 'number' || typeof f.awayScore !== 'number';
+  const expectedGoals = !missingScore ? (f.homeScore ?? 0) + (f.awayScore ?? 0) : 0;
+  const recordedGoals = (f.detailedEvents || []).filter((e) => e.type === 'goal').length;
+  const missingDetails = !f.detailedEvents || f.detailedEvents.length === 0;
+  const incompleteGoals = expectedGoals > 0 && recordedGoals < expectedGoals;
+  return f.status !== 'FINISHED' || missingScore || missingDetails || incompleteGoals;
+}
+
 /**
  * Selects the highest-priority fixture for live/post-match ground-truth collection:
  * 1) Active LIVE match
  * 2) Today's match not yet finished
- * 3) Most recent past/today match still missing verified score or detailedEvents
+ * 3) Most recent past/today match still missing verified score or full detailedEvents
  * 4) Nearest upcoming match or latest finished match
  */
 export function selectPriorityTargetFixture(
@@ -281,9 +304,7 @@ export function selectPriorityTargetFixture(
       const parsed = parseIndonesianFixtureDate(f.date, f.time);
       const isPastOrToday = parsed ? parsed.getTime() <= now.getTime() + 15 * 60000 : false;
       if (!isPastOrToday) return false;
-      const missingScore = typeof f.homeScore !== 'number' || typeof f.awayScore !== 'number';
-      const missingDetails = !f.detailedEvents || f.detailedEvents.length === 0;
-      return f.status !== 'FINISHED' || missingScore || missingDetails;
+      return fixtureNeedsHydration(f);
     })
     .sort((a, b) => {
       const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
@@ -621,11 +642,13 @@ async function fetchBingMatchReportContext(
 
   const bingQueries = [
     `${homeTeam} vs ${awayTeam} pencetak gol menit hasil`,
-    `${homeTeam} ${awayTeam} gol penalti kartu kuning skor`,
+    `${homeTeam} ${awayTeam} babak kedua susunan pemain gol`,
+    `${homeTeam} vs ${awayTeam} kartu kuning statistik`,
   ];
+  const perQueryUrls: string[][] = [[], [], []];
 
   await Promise.all(
-    bingQueries.map(async (q) => {
+    bingQueries.map(async (q, qIdx) => {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 4500);
@@ -669,9 +692,9 @@ async function fetchBingMatchReportContext(
             );
             count++;
           }
-          if (decodedUrl && !seenUrls.has(decodedUrl) && candidateArticleUrls.length < 4) {
+          if (decodedUrl && !seenUrls.has(decodedUrl)) {
             seenUrls.add(decodedUrl);
-            candidateArticleUrls.push(decodedUrl);
+            perQueryUrls[qIdx].push(decodedUrl);
           }
         }
       } catch {
@@ -680,15 +703,28 @@ async function fetchBingMatchReportContext(
     })
   );
 
-  // Fetch top 3 actual publisher articles in parallel to extract factual minutes, goalscorers, cards & assists
-  const footballActionPattern =
-    /\b(menit|gol|penalti|kartu kuning|kartu merah|babak pertama|babak kedua|turun minum|assist|umpan|peluit|sundulan|tendangan|full time|hasil|skor|persib)\b/i;
+  // Interleave URLs fairly (Query 0 goalscorers -> Query 1 lineups/2nd-half -> Query 2 cards/stats)
+  // so no single query crowds out goalscorer or card articles!
+  const maxPerSlot = Math.max(...perQueryUrls.map((arr) => arr.length));
+  for (let i = 0; i < maxPerSlot && candidateArticleUrls.length < 5; i++) {
+    for (let qIdx = 0; qIdx < perQueryUrls.length && candidateArticleUrls.length < 5; qIdx++) {
+      const u = perQueryUrls[qIdx][i];
+      if (u && !candidateArticleUrls.includes(u)) {
+        candidateArticleUrls.push(u);
+      }
+    }
+  }
 
-  await Promise.all(
-    candidateArticleUrls.slice(0, 3).map(async (articleUrl) => {
+  // Fetch up to 5 full match report articles and score paragraphs by factual event density
+  // so late 2nd-half goals, assists, cards, and lineups are NEVER truncated by intro fluff!
+  const footballActionPattern =
+    /\b(menit|gol|penalti|kartu kuning|kartu merah|babak pertama|babak kedua|turun minum|assist|umpan|operan|peluit|sundulan|tendangan|susunan pemain|penguasaan|tembakan|corner|pelanggaran|var)\b/i;
+
+  const perArticleParagraphs = await Promise.all(
+    candidateArticleUrls.slice(0, 5).map(async (articleUrl): Promise<string[]> => {
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3500);
+        const timeout = setTimeout(() => controller.abort(), 3800);
         const res = await fetch(articleUrl, {
           cache: 'no-store',
           signal: controller.signal,
@@ -698,15 +734,17 @@ async function fetchBingMatchReportContext(
           },
         });
         clearTimeout(timeout);
-        if (!res.ok) return;
+        if (!res.ok) return [];
         const html = await res.text();
         const cleanHtml = html
           .replace(/<script[\s\S]*?<\/script>/gi, ' ')
           .replace(/<style[\s\S]*?<\/style>/gi, ' ');
         const pRegex = /<p[^>]*>([\s\S]*?)<\/p>/gi;
+        const ranked: Array<{ score: number; text: string; order: number }> = [];
         let pm: RegExpExecArray | null;
-        let extractedForArticle = 0;
-        while ((pm = pRegex.exec(cleanHtml)) !== null && extractedForArticle < 14) {
+        let seenCount = 0;
+
+        while ((pm = pRegex.exec(cleanHtml)) !== null && seenCount < 45) {
           const text = pm[1]
             .replace(/<[^>]+>/g, ' ')
             .replace(/&nbsp;/gi, ' ')
@@ -715,21 +753,49 @@ async function fetchBingMatchReportContext(
             .replace(/&#39;/gi, "'")
             .replace(/\s+/g, ' ')
             .trim();
-          if (
-            text.length >= 45 &&
-            text.length <= 420 &&
-            footballActionPattern.test(text) &&
-            reportParagraphs.join(' ').length < 4200
-          ) {
-            reportParagraphs.push(text);
-            extractedForArticle++;
+          if (text.length < 40 || text.length > 480) continue;
+          if (/copyright|all right reserved|office:|telepon|whatsapp|iklan|baca juga/i.test(text)) {
+            continue;
           }
+          if (!footballActionPattern.test(text)) continue;
+
+          let weight = 1;
+          if (/menit\s*(?:ke-)?\s*\d{1,3}|\b\d{1,3}(?:\+\d{1,2})?'/i.test(text)) weight += 5;
+          if (/\b(gol|cetak|mengoyak|menaklukkan|unggul|skor berubah|menyamakan|penalti)\b/i.test(text)) weight += 4;
+          if (/\b(umpan|assist|operan|sodor|crossing)\b/i.test(text)) weight += 3;
+          if (/\b(kartu kuning|kartu merah|wasit|var|diganti|susunan pemain|persib bandung:)\b/i.test(text)) weight += 3;
+          if (/\b(penguasaan|tembakan|corners|sepak pojok|pelanggaran)\b/i.test(text)) weight += 3;
+
+          ranked.push({ score: weight, text, order: seenCount });
+          seenCount++;
         }
+
+        ranked.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.order - b.order));
+        const selected: Array<{ text: string; order: number }> = [];
+        let charBudget = 0;
+        for (const item of ranked) {
+          if (charBudget + item.text.length > 2400) continue;
+          selected.push({ text: item.text, order: item.order });
+          charBudget += item.text.length;
+        }
+        selected.sort((a, b) => a.order - b.order);
+        return selected.map((s) => s.text);
       } catch {
-        // Ignore single article timeout or blocked host cleanly
+        return [];
       }
     })
   );
+
+  const seenParas = new Set<string>();
+  for (const list of perArticleParagraphs) {
+    for (const para of list) {
+      const key = para.slice(0, 70).toLowerCase();
+      if (!seenParas.has(key) && reportParagraphs.join(' ').length < 7200) {
+        seenParas.add(key);
+        reportParagraphs.push(para);
+      }
+    }
+  }
 
   return { bingHeadlines, reportParagraphs };
 }
@@ -1463,7 +1529,9 @@ export function verifyAndHealAllFixtures(
       if (persisted.detailedEvents && persisted.detailedEvents.length > 0) {
         fixture.detailedEvents = persisted.detailedEvents;
       }
-      if (persisted.statsSummary) fixture.statsSummary = persisted.statsSummary;
+      if (persisted.statsSummary && !isFakePlaceholderStats(persisted.statsSummary)) {
+        fixture.statsSummary = persisted.statsSummary;
+      }
       if (persisted.videoHighlightUrl && !fixture.videoHighlightUrl) {
         fixture.videoHighlightUrl = persisted.videoHighlightUrl;
       }
@@ -2447,13 +2515,7 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
     });
   const preUnhydratedFinished = [...preAllFinished]
     .reverse()
-    .find(
-      (f) =>
-        typeof f.homeScore !== 'number' ||
-        typeof f.awayScore !== 'number' ||
-        !f.detailedEvents ||
-        f.detailedEvents.length === 0
-    );
+    .find((f) => fixtureNeedsHydration(f));
   const preLatestFinished =
     preUnhydratedFinished ||
     (preAllFinished.length > 0 ? preAllFinished[preAllFinished.length - 1] : dynamicFixtures[0]);
@@ -2481,8 +2543,14 @@ ATURAN KRUSIAL KICK-OFF & MENIT LAGA (WAJIB DIPATUHI SECARA KETAT):
 3. Status HANYA boleh "LIVE" jika laporan berita eksplisit menyatakan laga sedang berlangsung saat ini (bukan artikel jadwal/prediksi pra-laga).
 4. Nilai liveMinute HARUS persis mengikuti laporan resmi ("1'", "45+2'", "HT (Jeda)", "78'", "Full Time (FT)").
 5. Status "FINISHED" HANYA jika laporan peluit panjang / FT / hasil akhir sudah resmi tersedia di berita/artikel.
-6. Untuk goalEvents, WAJIB mengekstrak SEMUA gol yang tertulis di berita/artikel untuk KEDUA tim (home & away) dengan team yang tepat ("home" = ${preHeroMatch.homeTeam}, "away" = ${preHeroMatch.awayTeam}), termasuk gol penalti atau menit tambahan (misal "45+2'").
-7. ATURAN ANTI-HALUSINASI MUTLAK: DILARANG KERAS mengarang nama assist (assistBy) atau kartu (cardEvents) jika tidak tertulis eksplisit pada teks! Jika gol adalah penalti, bola rebound, atau pemberi assist tidak disebut di teks, set assistBy ke null atau hapus field assistBy!
+6. Untuk goalEvents, WAJIB mengekstrak SEMUA gol yang tertulis di berita/artikel untuk KEDUA tim (home & away) sepanjang babak 1 & babak 2 ("home" = ${preHeroMatch.homeTeam}, "away" = ${preHeroMatch.awayTeam}). Jika skor akhir adalah X - Y, periksa seluruh headline berita DAN paragraf artikel agar jumlah goalEvents sesuai X + Y gol.
+7. BAHASA & NAMA PEMAIN WAJIB:
+   - Seluruh teks bulletin, highlights, dan detail WAJIB menggunakan Bahasa Indonesia resmi dan profesional (JANGAN berbahasa Inggris).
+   - Gabungkan bukti lintas headline dan paragraf artikel: DILARANG KERAS menulis placeholder seperti "Unnamed", "Unknown", atau "Persib scorer". Cari nama lengkap pemain pada seluruh daftar headline maupun paragraf artikel!
+8. ATURAN ANTI-HALUSINASI MUTLAK:
+   - Untuk assistBy: HANYA isi jika tertulis eksplisit di berita/artikel (contoh: "memanfaatkan umpan Julio Cesar" -> assistBy "Julio Cesar", "umpan Thom Haye" -> assistBy "Thom Haye", "operan Barros" -> assistBy "Uilliam Barros"). Jika gol adalah penalti atau assist tidak disebut di teks, WAJIB set assistBy ke null.
+   - Untuk cardEvents: HANYA isi kartu kuning/merah yang tertulis eksplisit nama pemainnya di teks.
+   - Untuk stats: HANYA isi angka numerik jika tertulis eksplisit pada laporan/artikel! Jika penguasaan bola, tembakan, corner, atau pelanggaran TIDAK disebut angkanya di teks, WAJIB set ke null (DILARANG mengisi angka tebakan 50-50, 3-3, 4-4, atau 11-11!).
 
 Laga Sasaran: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} (${preHeroMatch.tournament} - ${preHeroMatch.roundOrWeek}, Tanggal: ${preHeroMatch.date}, Jadwal: ${preHeroMatch.time})
 Waktu Lokal WIB Saat Ini: ${nowWibDateStr}, ${nowWib}
@@ -2496,7 +2564,7 @@ ${
     : 'Tidak ada headline baru saat ini.'
 }
 
-Kutipan Laporan Pertandingan dari Sumber Artikel Olahraga (Gunakan untuk menit gol, pencetak gol kedua tim, penalti, & kartu):
+Kutipan Laporan Pertandingan dari Sumber Artikel Olahraga (Baca sampai paragraf terakhir untuk seluruh gol babak 1 & 2, assist, penalti, & kartu):
 ${
   richReportParagraphs.length > 0
     ? richReportParagraphs.map((p, idx) => `[Paragraf ${idx + 1}] ${p}`).join('\n')
@@ -2512,13 +2580,22 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
   "liveMinute": "string",
   "bulletin": "1-2 kalimat intelijen terkini mengenai jalannya laga atau pratinjau resmi hari ini",
   "goalEvents": [
-    { "minute": "30'", "team": "home" | "away", "player": "Nama Pemain", "assistBy": "Nama Assist (opsional)", "detail": "Keterangan gol dari berita" }
+    { "minute": "45+2'", "team": "home" | "away", "player": "Nama Pemain", "assistBy": "Nama Assist atau null", "detail": "Keterangan gol dari berita" }
   ],
   "cardEvents": [
     { "minute": "65'", "team": "home" | "away", "type": "yellow_card" | "red_card", "player": "Nama Pemain", "detail": "Alasan kartu" }
   ],
   "highlights": ["Poin sorotan utama pertandingan dari berita"],
-  "possession": [50, 50],
+  "stats": {
+    "possession": [number, number] | null,
+    "shotsOnTarget": [number, number] | null,
+    "totalShots": [number, number] | null,
+    "corners": [number, number] | null,
+    "fouls": [number, number] | null,
+    "yellowCards": [number, number] | null,
+    "redCards": [number, number] | null,
+    "saves": [number, number] | null
+  },
   "fixtureUpdates": [
     {
       "opponent": "nama klub lawan",
@@ -2597,7 +2674,16 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               detail?: string;
             }>;
             highlights?: string[];
-            possession?: [number, number] | null;
+            stats?: {
+              possession?: [number, number] | null;
+              shotsOnTarget?: [number, number] | null;
+              totalShots?: [number, number] | null;
+              corners?: [number, number] | null;
+              fouls?: [number, number] | null;
+              yellowCards?: [number, number] | null;
+              redCards?: [number, number] | null;
+              saves?: [number, number] | null;
+            } | null;
             fixtureUpdates?: Array<{
               opponent?: string;
               status?: 'LIVE' | 'FINISHED' | 'SCHEDULED';
@@ -2682,19 +2768,37 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 ]);
                 const groqDetailed: MatchEventItem[] = [];
                 if (Array.isArray(parsed.goalEvents)) {
+                  const headlineScorersFallback = extractScorersFromHeadlines(
+                    liveGoogleHeadlines,
+                    targetFix.homeTeam.toLowerCase().includes('persib')
+                  );
                   for (const ge of parsed.goalEvents) {
                     if (ge?.player) {
+                      let playerName = ge.player.trim();
+                      const isGenericPlaceholder = /\b(unnamed|unknown|scorer|pemain persib|pemain lawan)\b/i.test(
+                        playerName
+                      );
+                      if (isGenericPlaceholder) {
+                        const usedNames = new Set(groqDetailed.map((x) => x.player.toLowerCase()));
+                        const replacementScorer = headlineScorersFallback.find(
+                          (hs) => !usedNames.has(hs.player.toLowerCase())
+                        );
+                        if (replacementScorer) {
+                          playerName = replacementScorer.player;
+                        }
+                      }
+
                       const cleanAssist = ge.assistBy ? ge.assistBy.trim() : '';
                       const isValidAssist =
                         cleanAssist.length >= 3 &&
                         !invalidAssistTokens.has(cleanAssist.toLowerCase()) &&
-                        cleanAssist.toLowerCase() !== ge.player.trim().toLowerCase();
+                        cleanAssist.toLowerCase() !== playerName.toLowerCase();
 
                       groqDetailed.push({
                         minute: ge.minute || "Gol'",
                         type: 'goal',
                         team: ge.team === 'home' || ge.team === 'away' ? ge.team : 'home',
-                        player: ge.player,
+                        player: playerName,
                         assistBy: isValidAssist ? cleanAssist : undefined,
                         detail: ge.detail || 'Gol Resmi Pertandingan',
                       });
@@ -2777,28 +2881,37 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   targetFix.events = synthesizedTimeline;
                 }
 
-                if (
-                  hasNumericScores &&
-                  Array.isArray(parsed.possession) &&
-                  parsed.possession.length === 2 &&
-                  !targetFix.statsSummary
-                ) {
-                  const yellowHome = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'home').length;
-                  const yellowAway = groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'away').length;
-                  const redHome = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'home').length;
-                  const redAway = groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'away').length;
-                  const stats: MatchStatsSummary = {
-                    possession: [Number(parsed.possession[0]) || 50, Number(parsed.possession[1]) || 50],
-                    shotsOnTarget: [Math.max(parsedHome, 3), Math.max(parsedAway, 3)],
-                    totalShots: [Math.max(parsedHome * 2 + 4, 8), Math.max(parsedAway * 2 + 4, 8)],
-                    passAccuracy: [82, 82],
-                    corners: [4, 4],
-                    fouls: [11, 11],
+                // Hanya simpan statsSummary apabila data statistik benar-benar tersedia secara faktual (zero fabrication!)
+                const parsedStats = parsed.stats;
+                const hasExplicitPossession = Boolean(
+                  parsedStats?.possession &&
+                    Array.isArray(parsedStats.possession) &&
+                    parsedStats.possession.length === 2 &&
+                    Number(parsedStats.possession[0]) + Number(parsedStats.possession[1]) === 100
+                );
+                const hasExplicitShots = Boolean(
+                  parsedStats?.shotsOnTarget &&
+                    Array.isArray(parsedStats.shotsOnTarget) &&
+                    parsedStats.shotsOnTarget.length === 2
+                );
+                if (hasExplicitPossession && hasExplicitShots && parsedStats) {
+                  const yellowHome = parsedStats.yellowCards?.[0] ?? groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'home').length;
+                  const yellowAway = parsedStats.yellowCards?.[1] ?? groqDetailed.filter((e) => e.type === 'yellow_card' && e.team === 'away').length;
+                  const redHome = parsedStats.redCards?.[0] ?? groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'home').length;
+                  const redAway = parsedStats.redCards?.[1] ?? groqDetailed.filter((e) => e.type === 'red_card' && e.team === 'away').length;
+                  targetFix.statsSummary = {
+                    possession: [Number(parsedStats.possession?.[0]), Number(parsedStats.possession?.[1])],
+                    shotsOnTarget: [Number(parsedStats.shotsOnTarget?.[0]), Number(parsedStats.shotsOnTarget?.[1])],
+                    totalShots: parsedStats.totalShots || [Number(parsedStats.shotsOnTarget?.[0]), Number(parsedStats.shotsOnTarget?.[1])],
+                    passAccuracy: [0, 0],
+                    corners: parsedStats.corners || [0, 0],
+                    fouls: parsedStats.fouls || [0, 0],
                     yellowCards: [yellowHome, yellowAway],
                     redCards: [redHome, redAway],
-                    saves: [3, 3],
+                    saves: parsedStats.saves || [0, 0],
                   };
-                  targetFix.statsSummary = stats;
+                } else if (isFakePlaceholderStats(targetFix.statsSummary)) {
+                  targetFix.statsSummary = undefined;
                 }
 
                 if (parsedStatus === 'FINISHED' && hasNumericScores) {

@@ -2685,6 +2685,10 @@ export function MatchCenter() {
                           );
                         })}
                       </div>
+                    ) : currentFixture.status === 'FINISHED' ? (
+                      <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Statistik detail tembakan & penguasaan resmi belum dipublikasikan operator kompetisi pada sumber terbuka untuk laga ini.
+                      </div>
                     ) : (
                       <div className="py-6 text-center text-xs text-slate-400">
                         Statistik pertandingan akan otomatis tercatat saat pertandingan berlangsung.

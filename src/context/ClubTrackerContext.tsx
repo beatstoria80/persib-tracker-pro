@@ -209,24 +209,41 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
     storedMap = {};
   }
 
+function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
+  if (!s) return false;
+  return (
+    s.possession[0] === 50 &&
+    s.possession[1] === 50 &&
+    s.passAccuracy[0] === 82 &&
+    s.passAccuracy[1] === 82 &&
+    s.corners[0] === 4 &&
+    s.corners[1] === 4 &&
+    s.fouls[0] === 11 &&
+    s.fouls[1] === 11
+  );
+}
+
   const nextStored: Record<string, Partial<MatchFixture>> = { ...storedMap };
   const merged = incoming.map((fix) => {
     const saved = storedMap[fix.id];
+    const cleanSavedStats = saved && !isLegacyFakeStats(saved.statsSummary) ? saved.statsSummary : undefined;
+    const cleanFixStats = !isLegacyFakeStats(fix.statsSummary) ? fix.statsSummary : undefined;
     const hasIncomingScore = typeof fix.homeScore === 'number' && typeof fix.awayScore === 'number';
-    const hasIncomingDetailed = Boolean(fix.detailedEvents && fix.detailedEvents.length > 0);
+    const incomingDetailedCount = fix.detailedEvents?.length ?? 0;
+    const savedDetailedCount = saved?.detailedEvents?.length ?? 0;
+    const hasIncomingDetailed = incomingDetailedCount > 0;
     const hasIncomingEvents = Boolean((fix.events && fix.events.length > 0) || hasIncomingDetailed);
 
     // If static/incoming fixture has complete data, persist it when LIVE or FINISHED
     if ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) {
       const incomingSum = (fix.homeScore ?? 0) + (fix.awayScore ?? 0);
       const savedSum = (saved?.homeScore ?? 0) + (saved?.awayScore ?? 0);
-      const savedHasDetailed = Boolean(saved?.detailedEvents && saved.detailedEvents.length > 0);
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
         (fix.status !== 'FINISHED' ||
           (incomingSum === 0 && savedSum > 0 && !hasIncomingDetailed) ||
-          (savedHasDetailed && !hasIncomingDetailed));
+          savedDetailedCount > incomingDetailedCount);
 
       if (keepSaved && saved) {
         return {
@@ -239,8 +256,8 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
           aggregateScore: saved.aggregateScore || fix.aggregateScore,
           highlights: saved.highlights && saved.highlights.length > 0 ? saved.highlights : fix.highlights,
           events: saved.events && saved.events.length > 0 ? saved.events : fix.events,
-          detailedEvents: saved.detailedEvents && saved.detailedEvents.length > 0 ? saved.detailedEvents : fix.detailedEvents,
-          statsSummary: saved.statsSummary || fix.statsSummary,
+          detailedEvents: savedDetailedCount > 0 ? saved.detailedEvents : fix.detailedEvents,
+          statsSummary: cleanSavedStats || cleanFixStats,
         };
       }
 
@@ -254,9 +271,12 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
         highlights: fix.highlights,
         events: fix.events,
         detailedEvents: fix.detailedEvents,
-        statsSummary: fix.statsSummary,
+        statsSummary: cleanFixStats,
       };
-      return fix;
+      return {
+        ...fix,
+        statsSummary: cleanFixStats,
+      };
     }
 
     // If incoming is empty/missing score on a finished/past slot, restore saved snapshot if available
@@ -485,7 +505,8 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const triggerGroqDataSync = useCallback(async () => {
     setIsGroqSyncing(true);
     try {
-      const res = await fetch('/api/groq-agent?refresh=1');
+      // Client reads strictly from centralized Edge CDN cache (never triggers uncached SerpApi/Groq crawl per user)
+      const res = await fetch('/api/groq-agent');
       if (res.ok) {
         const json = await res.json();
         const payload = json?.data as GroqApiPayload | undefined;
