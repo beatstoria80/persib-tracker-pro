@@ -3186,6 +3186,42 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     },
     opponentSquad: OPPONENT_SQUADS_REGISTRY['The Cong-Viettel FC'],
   },
+  {
+    id: 'acl2-26-r16-leg1',
+    tournament: 'AFC Champions League Two 2026/2027',
+    tournamentKey: 'acl2',
+    roundOrWeek: 'Babak 16 Besar - Leg 1 (Tandang)',
+    homeTeam: 'Runner-up Grup F/G/H (Undian 17 Des)',
+    awayTeam: 'PERSIB Bandung (IDN)',
+    homeLogo: 'https://ui-avatars.com/api/?name=R16&background=0f172a&color=38bdf8&bold=true&size=256',
+    awayLogo: 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
+    date: '10 Februari 2027',
+    time: 'Menunggu hasil undian AFC',
+    venue: 'Kandang Runner-up Grup F/G/H Wilayah Timur (Live RCTI / Vision+)',
+    status: 'SCHEDULED',
+    highlights: [
+      'Undian (Drawing) Babak 16 Besar ACL Two digelar 17 Desember 2026 — PERSIB berstatus Juara Grup E (18 poin sempurna)',
+      'Jadwal resmi Leg 1 Babak 16 Besar: 10–11 Februari 2027 (PERSIB tampil tandang lebih dulu sebelum Leg 2 di Bandung)',
+    ],
+  },
+  {
+    id: 'acl2-26-r16-leg2',
+    tournament: 'AFC Champions League Two 2026/2027',
+    tournamentKey: 'acl2',
+    roundOrWeek: 'Babak 16 Besar - Leg 2 (Kandang)',
+    homeTeam: 'PERSIB Bandung (IDN)',
+    awayTeam: 'Runner-up Grup F/G/H (Undian 17 Des)',
+    homeLogo: 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
+    awayLogo: 'https://ui-avatars.com/api/?name=R16&background=0f172a&color=38bdf8&bold=true&size=256',
+    date: '17 Februari 2027',
+    time: 'Menunggu hasil undian AFC',
+    venue: 'Stadion Gelora Bandung Lautan Api (GBLA) (Live RCTI / Vision+)',
+    status: 'SCHEDULED',
+    highlights: [
+      'Keuntungan Juara Grup E: PERSIB Bandung menjadi tuan rumah penentu pada Leg 2 Babak 16 Besar (17–18 Februari 2027) di Stadion GBLA',
+      'Nama klub lawan & jam kick-off akan diperbarui otomatis setelah hasil undian resmi AFC tanggal 17 Desember 2026',
+    ],
+  },
   // =========================================================================
   // ASEAN CLUB CHAMPIONSHIP (SHOPEE CUP) 2026/2027 - GRUP B (DEBUT RESMI)
   // =========================================================================

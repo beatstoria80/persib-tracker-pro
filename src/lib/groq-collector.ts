@@ -1543,10 +1543,13 @@ export function verifyAndHealAllFixtures(
     const cleanOpponent = opponentRaw.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
 
     // Pecah kata kunci lawan (misal: "FC Seoul" -> ["seoul"], "The Cong-Viettel FC" -> ["cong", "viettel"])
-    const opponentKeywords = cleanOpponent
-      .replace(/-/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 2 && w !== 'fc' && w !== 'united' && w !== 'city' && w !== 'the');
+    const isPlaceholderOpponent = /\b(runner-up|undian|tba|menunggu)\b/i.test(cleanOpponent);
+    const opponentKeywords = isPlaceholderOpponent
+      ? []
+      : cleanOpponent
+          .replace(/-/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length > 2 && w !== 'fc' && w !== 'united' && w !== 'city' && w !== 'the');
 
     // Attach squad fallback so Skuad & XI is always populated
     if (!fixture.opponentSquad) {
@@ -1559,10 +1562,13 @@ export function verifyAndHealAllFixtures(
     const diffMinutes = Math.floor(diffMs / 60000);
 
     // Filter RSS Headline yang relevan HANYA untuk pertandingan spesifik ini
-    const relevantHeadlines = rssHeadlines.filter((hl) => {
-      const lower = hl.toLowerCase();
-      return lower.includes('persib') && opponentKeywords.some((keyword) => lower.includes(keyword));
-    });
+    const relevantHeadlines =
+      opponentKeywords.length === 0
+        ? []
+        : rssHeadlines.filter((hl) => {
+            const lower = hl.toLowerCase();
+            return lower.includes('persib') && opponentKeywords.some((keyword) => lower.includes(keyword));
+          });
 
     // 3. Jika laga sudah berstatus FINISHED dari database asli atau persistent store, lengkapi jika masih kurang
     if (fixture.status === 'FINISHED') {
@@ -2366,6 +2372,12 @@ function buildDynamicStandingsDeltas(
   const deltas: Array<{ team: string; gf: number; ga: number; isWin: boolean; isDraw: boolean }> = [];
   for (const fix of dynamicFixtures) {
     if (fix.tournamentKey !== tournamentKey) continue;
+    if (
+      tournamentKey !== 'liga1' &&
+      (fix.id.includes('r16') || /16 besar|perempat|semi|final|knockout/i.test(fix.roundOrWeek))
+    ) {
+      continue;
+    }
     const baseline = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === fix.id);
     if (baseline?.status !== 'SCHEDULED') continue;
     if (fix.status !== 'LIVE' && fix.status !== 'FINISHED') continue;
