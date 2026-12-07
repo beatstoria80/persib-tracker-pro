@@ -234,20 +234,74 @@ export function isFixtureTodayWib(fixtureDateStr: string, nowUtc: Date = new Dat
 }
 
 export function isFixtureInFuture(fixtureDateStr: string, timeStr?: string, nowUtc: Date = new Date()): boolean {
-  // Jika hari ini adalah hari laga WIB, jangan blokir laga sore (slot 15:30 WIB)
-  const isToday = isFixtureTodayWib(fixtureDateStr, nowUtc);
-  if (isToday) {
-    const nowWib = new Date(nowUtc.getTime() + 7 * 3600 * 1000);
-    const nowWibTimeMinutes = nowWib.getUTCHours() * 60 + nowWib.getUTCMinutes();
-    // Jika waktu WIB sudah mencapai 15:00 atau lebih, masuk jendela aktif hari pertandingan
-    if (nowWibTimeMinutes >= 900) {
-      return false;
-    }
-  }
   const fDate = parseIndonesianFixtureDate(fixtureDateStr, timeStr);
   if (!fDate) return false;
   const diffMinutes = Math.floor((nowUtc.getTime() - fDate.getTime()) / 60000);
   return diffMinutes < -15;
+}
+
+/**
+ * Selects the highest-priority fixture for live/post-match ground-truth collection:
+ * 1) Active LIVE match
+ * 2) Today's match not yet finished
+ * 3) Most recent past/today match still missing verified score or detailedEvents
+ * 4) Nearest upcoming match or latest finished match
+ */
+export function selectPriorityTargetFixture(
+  fixtures: MatchFixture[],
+  now: Date = new Date()
+): MatchFixture {
+  const enriched = fixtures.map((f) => {
+    const persisted = getPersistedFixturePatch(f.id);
+    if (!persisted || f.status === 'FINISHED') return f;
+    return {
+      ...f,
+      status: persisted.status,
+      homeScore: typeof persisted.homeScore === 'number' ? persisted.homeScore : f.homeScore,
+      awayScore: typeof persisted.awayScore === 'number' ? persisted.awayScore : f.awayScore,
+      time: persisted.time || f.time,
+      events: persisted.events && persisted.events.length > 0 ? persisted.events : f.events,
+      detailedEvents:
+        persisted.detailedEvents && persisted.detailedEvents.length > 0
+          ? persisted.detailedEvents
+          : f.detailedEvents,
+    };
+  });
+
+  const liveMatch = enriched.find((f) => f.status === 'LIVE');
+  if (liveMatch) return liveMatch;
+
+  const todayPending = enriched.find(
+    (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
+  );
+  if (todayPending) return todayPending;
+
+  const unhydratedPastOrToday = enriched
+    .filter((f) => {
+      const parsed = parseIndonesianFixtureDate(f.date, f.time);
+      const isPastOrToday = parsed ? parsed.getTime() <= now.getTime() + 15 * 60000 : false;
+      if (!isPastOrToday) return false;
+      const missingScore = typeof f.homeScore !== 'number' || typeof f.awayScore !== 'number';
+      const missingDetails = !f.detailedEvents || f.detailedEvents.length === 0;
+      return f.status !== 'FINISHED' || missingScore || missingDetails;
+    })
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
+      return db - da;
+    });
+  if (unhydratedPastOrToday.length > 0) return unhydratedPastOrToday[0];
+
+  const upcomingSorted = enriched
+    .filter((f) => f.status === 'SCHEDULED')
+    .sort((a, b) => {
+      const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  if (upcomingSorted.length > 0) return upcomingSorted[0];
+
+  return enriched[enriched.length - 1] || fixtures[0];
 }
 
 // Multi-Tier Singleflight Caches for 1,000+ Concurrent Viewers (Free API Protection)
@@ -260,6 +314,7 @@ interface FullSupplyCacheEntry {
 interface RssSnapshotCache {
   matchKey: string;
   headlines: string[];
+  reportParagraphs: string[];
   timestamp: number;
 }
 
@@ -534,13 +589,179 @@ export async function fetchSerpApiLiveSports(
   }
 }
 
+export interface RichGroundTruthContext {
+  headlines: string[];
+  reportParagraphs: string[];
+}
+
+function decodeBingArticleUrl(rawLink: string): string | null {
+  if (!rawLink) return null;
+  const cleaned = rawLink.replace(/&amp;/g, '&').trim();
+  const urlMatch = cleaned.match(/[?&]url=([^&]+)/i);
+  if (urlMatch) {
+    try {
+      const decoded = decodeURIComponent(urlMatch[1]);
+      if (/^https?:\/\//i.test(decoded)) return decoded;
+    } catch {
+      // Ignore malformed encoding
+    }
+  }
+  return /^https?:\/\/(?!www\.bing\.com)/i.test(cleaned) ? cleaned : null;
+}
+
+async function fetchBingMatchReportContext(
+  homeTeam: string,
+  awayTeam: string
+): Promise<{ bingHeadlines: string[]; reportParagraphs: string[] }> {
+  const bingHeadlines: string[] = [];
+  const reportParagraphs: string[] = [];
+  const candidateArticleUrls: string[] = [];
+  const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+
+  const bingQueries = [
+    `${homeTeam} vs ${awayTeam} pencetak gol menit hasil`,
+    `${homeTeam} ${awayTeam} gol penalti kartu kuning skor`,
+  ];
+
+  await Promise.all(
+    bingQueries.map(async (q) => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4500);
+        const url = `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`;
+        const res = await fetch(url, {
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          },
+        });
+        clearTimeout(timeout);
+        if (!res.ok) return;
+        const xml = await res.text();
+        const itemRegex =
+          /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>[\s\S]*?<description>([\s\S]*?)<\/description>(?:[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>)?[\s\S]*?<\/item>/g;
+        let match: RegExpExecArray | null;
+        let count = 0;
+        while ((match = itemRegex.exec(xml)) !== null && count < 5) {
+          const title = match[1]
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&amp;/g, '&')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+          const desc = match[3]
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&amp;/g, '&')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const pubDate = (match[4] || '').trim();
+          const decodedUrl = decodeBingArticleUrl(match[2]);
+
+          if (title && !seenTitles.has(title.toLowerCase())) {
+            seenTitles.add(title.toLowerCase());
+            bingHeadlines.push(
+              desc ? `${title} — ${desc}${pubDate ? ` (${pubDate})` : ''}` : title
+            );
+            count++;
+          }
+          if (decodedUrl && !seenUrls.has(decodedUrl) && candidateArticleUrls.length < 4) {
+            seenUrls.add(decodedUrl);
+            candidateArticleUrls.push(decodedUrl);
+          }
+        }
+      } catch {
+        // Ignore individual Bing RSS failure cleanly
+      }
+    })
+  );
+
+  // Fetch top 3 actual publisher articles in parallel to extract factual minutes, goalscorers, cards & assists
+  const footballActionPattern =
+    /\b(menit|gol|penalti|kartu kuning|kartu merah|babak pertama|babak kedua|turun minum|assist|umpan|peluit|sundulan|tendangan|full time|hasil|skor|persib)\b/i;
+
+  await Promise.all(
+    candidateArticleUrls.slice(0, 3).map(async (articleUrl) => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(articleUrl, {
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+        });
+        clearTimeout(timeout);
+        if (!res.ok) return;
+        const html = await res.text();
+        const cleanHtml = html
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ');
+        const pRegex = /<p[^>]*>([\s\S]*?)<\/p>/gi;
+        let pm: RegExpExecArray | null;
+        let extractedForArticle = 0;
+        while ((pm = pRegex.exec(cleanHtml)) !== null && extractedForArticle < 14) {
+          const text = pm[1]
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#39;/gi, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (
+            text.length >= 45 &&
+            text.length <= 420 &&
+            footballActionPattern.test(text) &&
+            reportParagraphs.join(' ').length < 4200
+          ) {
+            reportParagraphs.push(text);
+            extractedForArticle++;
+          }
+        }
+      } catch {
+        // Ignore single article timeout or blocked host cleanly
+      }
+    })
+  );
+
+  return { bingHeadlines, reportParagraphs };
+}
+
 /**
- * Robust Multi-Source Google Search News RSS Scraper
- * Automatically queries and monitors:
- * 1. Active / Hero Match real-time score & minute
- * 2. All fixtures across BRI Super League, ACL Two, & Shopee Cup (results, updates, self-healing)
- * 3. Top Scorers & Goal Intel per event (Liga 1, ACL Two, Shopee Cup)
+ * Robust Multi-Source Free Live & Post-Match Grounding Collector
+ * Combines Google News RSS + Bing News RSS + Full Match Report Paragraphs
+ * behind singleflight caching (zero extra cost, handles 1,000+ concurrent users).
  */
+export async function fetchGoogleSearchAndReportContext(
+  heroMatch: MatchFixture,
+  allFixtures?: MatchFixture[]
+): Promise<RichGroundTruthContext> {
+  const matchKey = heroMatch.id;
+  if (
+    cachedRssSnapshot &&
+    cachedRssSnapshot.matchKey === matchKey &&
+    Date.now() - cachedRssSnapshot.timestamp < RSS_CACHE_TTL_MS
+  ) {
+    return {
+      headlines: cachedRssSnapshot.headlines,
+      reportParagraphs: cachedRssSnapshot.reportParagraphs,
+    };
+  }
+
+  await fetchGoogleSearchLiveMatch(heroMatch, allFixtures);
+  return {
+    headlines: cachedRssSnapshot?.headlines || [],
+    reportParagraphs: cachedRssSnapshot?.reportParagraphs || [],
+  };
+}
+
 export async function fetchGoogleSearchLiveMatch(
   heroMatch: MatchFixture,
   allFixtures?: MatchFixture[]
@@ -581,6 +802,8 @@ export async function fetchGoogleSearchLiveMatch(
           const missingData =
             f.status !== 'FINISHED' ||
             typeof f.homeScore !== 'number' ||
+            !f.detailedEvents ||
+            f.detailedEvents.length === 0 ||
             !f.events ||
             f.events.length === 0;
           return isPastOrToday && missingData;
@@ -597,7 +820,7 @@ export async function fetchGoogleSearchLiveMatch(
     }
 
     const targetedQueries = [
-      // 1. Query Laga Aktif Utama (Hero Match / Matchday Hari Ini)
+      // 1. Query Laga Aktif Utama (Hero Match / Matchday Hari Ini / Laga Belum Terhidrasi)
       encodeURIComponent(`"${cleanHome}" "${cleanAway}" (skor OR hasil OR live OR gol OR FT OR susunan)`),
       encodeURIComponent(`${compKeyword} ${cleanHome} ${cleanAway} live score hasil`),
       // 2. Query Laga Lain yang Belum Terisi Datanya
@@ -610,9 +833,11 @@ export async function fetchGoogleSearchLiveMatch(
 
     const harvestedHeadlines: string[] = [];
     const seenHeadlines = new Set<string>();
+    const reportParagraphs: string[] = [];
 
-    await Promise.all(
-      targetedQueries.map(async (query) => {
+    const [bingResult] = await Promise.all([
+      fetchBingMatchReportContext(cleanHome, cleanAway),
+      ...targetedQueries.map(async (query) => {
         try {
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 4500);
@@ -622,7 +847,7 @@ export async function fetchGoogleSearchLiveMatch(
             cache: 'no-store',
             signal: controller.signal,
             headers: {
-              'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerCollector/4.1; +https://persib-tracker.pro)',
+              'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerCollector/4.2; +https://persib-tracker.pro)',
             },
           });
           clearTimeout(timeout);
@@ -641,22 +866,10 @@ export async function fetchGoogleSearchLiveMatch(
                 .replace(/&#39;/g, "'")
                 .trim();
               const pubDate = match[2].trim();
-              const rawDesc = match[3] || '';
-              const descSnippet = rawDesc
-                .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-                .replace(/<[^>]+>/g, ' ')
-                .replace(/&nbsp;/gi, ' ')
-                .replace(/&amp;/g, '&')
-                .replace(/\s+/g, ' ')
-                .trim()
-                .slice(0, 220);
 
               if (rawTitle && !seenHeadlines.has(rawTitle.toLowerCase())) {
                 seenHeadlines.add(rawTitle.toLowerCase());
-                const combinedLine = descSnippet && descSnippet !== rawTitle
-                  ? `${rawTitle} — ${descSnippet} (${pubDate})`
-                  : `${rawTitle} (${pubDate})`;
-                harvestedHeadlines.push(combinedLine);
+                harvestedHeadlines.push(`${rawTitle} (${pubDate})`);
                 count++;
               }
             }
@@ -664,12 +877,24 @@ export async function fetchGoogleSearchLiveMatch(
         } catch {
           // Lanjutkan query berikutnya tanpa blocking pipeline
         }
-      })
-    );
+      }),
+    ]);
+
+    for (const bh of bingResult.bingHeadlines) {
+      const key = bh.toLowerCase();
+      if (!seenHeadlines.has(key)) {
+        seenHeadlines.add(key);
+        harvestedHeadlines.unshift(bh);
+      }
+    }
+    for (const rp of bingResult.reportParagraphs) {
+      reportParagraphs.push(rp);
+    }
 
     cachedRssSnapshot = {
       matchKey,
       headlines: harvestedHeadlines,
+      reportParagraphs,
       timestamp: Date.now(),
     };
     return harvestedHeadlines;
@@ -950,17 +1175,32 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
   return inFlightFeedsPromise;
 }
 
+function sanitizeHeadlineForScoreRegex(raw: string): string {
+  return raw
+    .replace(/\([^)]*GMT[^)]*\)/gi, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+    .replace(/\b\d{1,2}[:.]\d{2}\s*(?:WIB|WITA|WIT|GMT|UTC)?\b/gi, ' ')
+    .replace(/\b20\d{2}\s*[-–/]\s*20\d{2}\b/g, ' ')
+    .replace(/\b\d{1,2}-\d{1,2}-20\d{2}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .trim();
+}
+
 /**
  * Shared generic score extraction across all relevant RSS headlines.
- * Handles direct team-adjacent scores and headline summaries ("Persib vs Persebaya: ... 2-1").
+ * Ignores dates/times/years and prioritizes direct team-adjacent scores before directional verbs.
  */
 function extractScoreFromHeadlines(
   headlines: string[],
   isPersibHome: boolean,
   opponentKeywords: string[]
 ): { homeScore: number; awayScore: number } | null {
+  // Pass 1: Direct adjacent patterns (<TeamA> X-Y <TeamB>) across clean titles
   for (const hl of headlines) {
-    const cleanHl = hl.replace(/\([^)]*GMT[^)]*\)/gi, '').toLowerCase();
+    const titleOnly = cleanRssTitle(hl.split(' — ')[0]).title;
+    const cleanHl = sanitizeHeadlineForScoreRegex(titleOnly);
 
     for (const keyword of opponentKeywords) {
       const scorePattern1 = new RegExp(`persib\\s*(?:bandung)?\\s+(\\d{1,2})\\s*[-–:]\\s*(\\d{1,2})\\s+${keyword}`);
@@ -970,39 +1210,49 @@ function extractScoreFromHeadlines(
       if (match1) {
         const persibScore = parseInt(match1[1], 10);
         const oppScore = parseInt(match1[2], 10);
-        return {
-          homeScore: isPersibHome ? persibScore : oppScore,
-          awayScore: isPersibHome ? oppScore : persibScore,
-        };
+        if (persibScore <= 9 && oppScore <= 9) {
+          return {
+            homeScore: isPersibHome ? persibScore : oppScore,
+            awayScore: isPersibHome ? oppScore : persibScore,
+          };
+        }
       }
 
       const match2 = cleanHl.match(scorePattern2);
       if (match2) {
         const oppScore = parseInt(match2[1], 10);
         const persibScore = parseInt(match2[2], 10);
-        return {
-          homeScore: isPersibHome ? persibScore : oppScore,
-          awayScore: isPersibHome ? oppScore : persibScore,
-        };
+        if (persibScore <= 9 && oppScore <= 9) {
+          return {
+            homeScore: isPersibHome ? persibScore : oppScore,
+            awayScore: isPersibHome ? oppScore : persibScore,
+          };
+        }
       }
     }
+  }
 
-    // Check contextual headlines such as "The Cong Viettel vs Persib: Gol Uilliam Barros Menangkan Maung Bandung 1-0"
+  // Pass 2: Contextual scores on clean headline titles + Bing descriptions with win/loss verbs or team order
+  for (const hl of headlines) {
+    const cleanHl = sanitizeHeadlineForScoreRegex(hl.split(' — ')[0]);
     const scoreOnlyMatch = cleanHl.match(/\b(\d{1,2})\s*[-–:]\s*(\d{1,2})\b/);
     if (scoreOnlyMatch) {
       const s1 = parseInt(scoreOnlyMatch[1], 10);
       const s2 = parseInt(scoreOnlyMatch[2], 10);
       if (s1 <= 9 && s2 <= 9) {
         const persibWonPhrase =
-          cleanHl.includes('persib menang') ||
+          /\b(?:persib(?:\s+bandung)?|maung(?:\s+bandung)?|pangeran biru)\s+(?:menang|tekuk|tumbangkan|kalahkan|unggul|hajar|hantam|sikat|bungkam|taklukkan|lumpuhkan|gilas|bantai|comeback|remontada)\b/.test(
+            cleanHl
+          ) ||
+          /\b(?:dipermalukan|ditaklukkan|dihajar|dibungkam|disikat)\s+(?:persib|maung(?:\s+bandung)?)\b/.test(
+            cleanHl
+          ) ||
           cleanHl.includes('menangkan persib') ||
-          cleanHl.includes('menangkan maung') ||
-          cleanHl.includes('persib tekuk') ||
-          cleanHl.includes('persib tumbangkan') ||
-          cleanHl.includes('persib kalahkan') ||
-          cleanHl.includes('persib unggul');
+          cleanHl.includes('menangkan maung');
         const oppWonPhrase =
-          cleanHl.includes('persib kalah') ||
+          /\b(?:persib(?:\s+bandung)?|maung)\s+(?:kalah|tumbang|takluk|keok|dipermalukan|dihajar)\b/.test(
+            cleanHl
+          ) ||
           cleanHl.includes('tekuk persib') ||
           cleanHl.includes('tumbangkan persib') ||
           cleanHl.includes('sikat pangeran biru') ||
@@ -1010,11 +1260,10 @@ function extractScoreFromHeadlines(
 
         const vsIdx = cleanHl.search(/\bvs\b/);
         const persibIdx = cleanHl.indexOf('persib');
-        const oppIdx = Math.min(
-          ...opponentKeywords
-            .map((k) => cleanHl.indexOf(k))
-            .filter((idx) => idx !== -1)
-        );
+        const oppMatches = opponentKeywords
+          .map((k) => cleanHl.indexOf(k))
+          .filter((idx) => idx !== -1);
+        const oppIdx = oppMatches.length > 0 ? Math.min(...oppMatches) : Infinity;
 
         if (persibWonPhrase) {
           const persibScore = Math.max(s1, s2);
@@ -1047,6 +1296,10 @@ function extractScoreFromHeadlines(
   return null;
 }
 
+function foldDiacritics(input: string): string {
+  return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 /**
  * Extracts goal scorer names and minutes dynamically from RSS news headlines.
  */
@@ -1059,30 +1312,34 @@ function extractScorersFromHeadlines(
   const persibTeam: 'home' | 'away' = isPersibHome ? 'home' : 'away';
 
   for (const rawHl of headlines) {
-    const { title } = cleanRssTitle(rawHl.replace(/\([^)]*GMT[^)]*\)/gi, ''));
-    const lower = title.toLowerCase();
+    const titlePart = rawHl.split(' — ')[0];
+    const { title } = cleanRssTitle(titlePart.replace(/\([^)]*GMT[^)]*\)/gi, ''));
+    const folded = foldDiacritics(title);
     for (const player of OFFICIAL_SQUAD_2026_2027) {
-      const tokens = player.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 4);
-      const lastToken = tokens[tokens.length - 1] || player.name.toLowerCase();
-      if (lower.includes(player.name.toLowerCase()) || (lastToken.length >= 5 && lower.includes(lastToken))) {
+      const foldedPlayer = foldDiacritics(player.name);
+      const tokens = foldedPlayer.split(/\s+/).filter((t) => t.length >= 4);
+      const lastToken = tokens[tokens.length - 1] || foldedPlayer;
+      const escapedLast = lastToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchedName =
+        folded.includes(foldedPlayer) || (lastToken.length >= 5 && folded.includes(lastToken));
+      if (!matchedName) continue;
+
+      const playerNearGoalRegex = new RegExp(
+        `(?:${escapedLast}[^.!?]{0,45}\\b(?:cetak\\s+gol|pencetak\\s+gol|gol\\b|bobol|samakan|buka\\s+jalan|buka\\s+keunggulan|penentu|menggandakan|brace|hattrick)|\\b(?:cetak\\s+gol|pencetak\\s+gol|gol\\s+dari|gol)\\b[^.!?]{0,35}${escapedLast})`,
+        'i'
+      );
+      if (playerNearGoalRegex.test(folded) && !seenPlayers.has(player.name)) {
         const minMatch =
-          lower.match(/menit\s*(?:ke-)?\s*(\d{1,2}(?:\+\d{1,2})?)/) ||
-          lower.match(/\b(\d{1,2}(?:\+\d{1,2})?)'/);
-        const hasGoalWord =
-          lower.includes('gol') ||
-          lower.includes('cetak') ||
-          lower.includes('penentu') ||
-          lower.includes('bobol');
-        if (hasGoalWord && !seenPlayers.has(player.name)) {
-          seenPlayers.add(player.name);
-          results.push({
-            minute: minMatch ? `${minMatch[1]}'` : "Gol'",
-            type: 'goal',
-            team: persibTeam,
-            player: player.name,
-            detail: title,
-          });
-        }
+          folded.match(/menit\s*(?:ke-)?\s*(\d{1,3}(?:\+\d{1,2})?)/) ||
+          folded.match(/\b(\d{1,3}(?:\+\d{1,2})?)'/);
+        seenPlayers.add(player.name);
+        results.push({
+          minute: minMatch ? `${minMatch[1]}'` : "Gol'",
+          type: 'goal',
+          team: persibTeam,
+          player: player.name,
+          detail: title,
+        });
       }
     }
   }
@@ -1239,9 +1496,21 @@ export function verifyAndHealAllFixtures(
       return lower.includes('persib') && opponentKeywords.some((keyword) => lower.includes(keyword));
     });
 
-    // 3. Jika laga sudah berstatus FINISHED dari database asli atau persistent store, lengkapi jika ada detail kurang
+    // 3. Jika laga sudah berstatus FINISHED dari database asli atau persistent store, lengkapi jika masih kurang
     if (fixture.status === 'FINISHED') {
-      if (!fixture.events || fixture.events.length === 0) {
+      if (typeof fixture.homeScore !== 'number' || typeof fixture.awayScore !== 'number') {
+        const extractedScore = extractScoreFromHeadlines(relevantHeadlines, isPersibHome, opponentKeywords);
+        if (extractedScore) {
+          fixture.homeScore = extractedScore.homeScore;
+          fixture.awayScore = extractedScore.awayScore;
+        }
+      }
+      if (
+        !fixture.detailedEvents ||
+        fixture.detailedEvents.length === 0 ||
+        !fixture.events ||
+        fixture.events.length === 0
+      ) {
         hydrateMatchDetailsFromHeadlines(fixture, relevantHeadlines, isPersibHome, opponentRaw);
       }
       return fixture;
@@ -1305,16 +1574,19 @@ export function verifyAndHealAllFixtures(
         lower.includes('tekuk') ||
         lower.includes('kalahkan') ||
         lower.includes('bungkam') ||
+        lower.includes('dipermalukan') ||
+        lower.includes('hajar') ||
+        lower.includes('hantam') ||
+        lower.includes('remontada') ||
         lower.includes('kalah dari') ||
         lower.includes('imbang lawan') ||
-        lower.includes('taklukkan') ||
-        lower.includes('menang')
+        lower.includes('taklukkan')
       );
     });
 
-    const isPastDate = parsedDate && !isToday && parsedDate.getTime() < nowDate.getTime() - 3600 * 1000 * 2;
+    const isPastDate = parsedDate && !isToday && parsedDate.getTime() < nowDate.getTime() - 3600 * 1000 * 3;
 
-    if ((finishedHeadline && diffMinutes >= 90) || isPastDate) {
+    if ((finishedHeadline && diffMinutes >= 95) || isPastDate) {
       fixture.status = 'FINISHED';
       if (!fixture.time || (!fixture.time.startsWith('Full Time') && fixture.time !== 'FT')) {
         fixture.time = 'Full Time (FT)';
@@ -1327,34 +1599,41 @@ export function verifyAndHealAllFixtures(
       }
 
       hydrateMatchDetailsFromHeadlines(fixture, relevantHeadlines, isPersibHome, opponentRaw);
-      if (typeof fixture.homeScore === 'number' || (fixture.highlights && fixture.highlights.length > 0)) {
-        savePersistedFixturePatch(fixture, 'Google News RSS Self-Healing');
+      if (
+        typeof fixture.homeScore === 'number' &&
+        fixture.detailedEvents &&
+        fixture.detailedEvents.length > 0
+      ) {
+        savePersistedFixturePatch(fixture, 'Google News & Bing RSS Self-Healing');
       }
       return fixture;
     }
 
-    // 7. Deteksi Konfirmasi Kick-Off Aktif di Lapangan Secara Generik
+    // 7. Deteksi Konfirmasi Laga Sedang Berlangsung (Strictly require active in-match evidence, NEVER pre-match preview phrases)
     const liveHeadline = relevantHeadlines.find((hl) => {
       const lower = hl.toLowerCase();
+      const isPreviewArticle =
+        /\b(prediksi|jadwal|link live|siaran langsung|line up jelang|bakal|akan bentrok)\b/i.test(lower);
+      if (isPreviewArticle) return false;
       return (
         lower.includes('sedang berlangsung') ||
         lower.includes('babak pertama') ||
         lower.includes('babak kedua') ||
-        lower.includes('live score') ||
-        lower.includes('kick-off') ||
-        lower.includes('menit ke-') ||
-        /\bht\b/.test(lower) ||
-        lower.includes('jeda')
+        lower.includes('turun minum') ||
+        /menit\s*(?:ke-)?\s*\d{1,3}/.test(lower) ||
+        /\b\d{1,3}'/.test(lower) ||
+        /(?:live score|skor sementara)[^.!]{0,28}\d\s*[-–:]\s*\d/i.test(lower) ||
+        (/\bht\b/.test(lower) && /\d\s*[-–:]\s*\d/.test(lower))
       );
     });
 
-    if (liveHeadline && diffMinutes >= -5 && diffMinutes <= 145) {
+    if (liveHeadline && diffMinutes >= -5 && diffMinutes <= 165) {
       fixture.status = 'LIVE';
       const lowerHl = liveHeadline.toLowerCase();
 
-      const minuteMatch = lowerHl.match(/menit\s*(?:ke-)?\s*(\d{1,2})/);
-      const aposMinuteMatch = lowerHl.match(/\b(\d{1,2})'/);
-      const isHt = /\bht\b/.test(lowerHl) || lowerHl.includes('jeda babak');
+      const minuteMatch = lowerHl.match(/menit\s*(?:ke-)?\s*(\d{1,3})/);
+      const aposMinuteMatch = lowerHl.match(/\b(\d{1,3})'/);
+      const isHt = /\bht\b/.test(lowerHl) || lowerHl.includes('turun minum') || lowerHl.includes('jeda babak');
       const isSecondHalf = lowerHl.includes('babak kedua');
 
       if (minuteMatch) {
@@ -1364,9 +1643,9 @@ export function verifyAndHealAllFixtures(
       } else if (isHt) {
         fixture.time = 'HT (Jeda)';
       } else if (isSecondHalf) {
-        fixture.time = "46' (Babak 2)";
+        fixture.time = 'Babak 2 (LIVE)';
       } else {
-        fixture.time = 'LIVE';
+        fixture.time = `${f.time} • LIVE Media`;
       }
 
       const extractedScore = extractScoreFromHeadlines(relevantHeadlines, isPersibHome, opponentKeywords);
@@ -1376,24 +1655,21 @@ export function verifyAndHealAllFixtures(
       }
 
       hydrateMatchDetailsFromHeadlines(fixture, relevantHeadlines, isPersibHome, opponentRaw);
-      savePersistedFixturePatch(fixture, 'Google News RSS Live Stream');
+      if (typeof fixture.homeScore === 'number') {
+        savePersistedFixturePatch(fixture, 'Google News & Bing RSS Live Stream');
+      }
       return fixture;
     }
 
-    // 8. Evaluasi Tanggal/Jam Resmi Jika Belum Dimulai
+    // 8. Pertahankan waktu kick-off resmi (JANGAN menimpa jam kick-off dengan teks hitung jam dinding!)
     if (parsedDate) {
-      if (diffMinutes >= 0 && diffMinutes < 30) {
-        fixture.status = 'SCHEDULED';
-        fixture.time = 'Kick-off Segera / Menunggu Peluit';
-      } else if (diffMinutes < 0) {
-        fixture.status = 'SCHEDULED';
-        fixture.homeScore = undefined;
-        fixture.awayScore = undefined;
-      }
+      fixture.status = 'SCHEDULED';
+      fixture.homeScore = undefined;
+      fixture.awayScore = undefined;
       // Attach pre-match news highlights for today's fixture so Sorotan isn't blank
       if (isToday && cleanOpponent && relevantHeadlines.length > 0 && (!fixture.highlights || fixture.highlights.length <= 1)) {
         const extraNews = relevantHeadlines
-          .map((h) => cleanRssTitle(h.replace(/\s*\([^)]*GMT[^)]*\)/gi, '')).title)
+          .map((h) => cleanRssTitle(h.split(' — ')[0].replace(/\s*\([^)]*GMT[^)]*\)/gi, '')).title)
           .filter((t) => t.length > 12)
           .slice(0, 3);
         if (extraNews.length > 0) {
@@ -1940,6 +2216,52 @@ export function computeDynamicPlayerStats(
       player.stats.interceptions = 3;
     }
 
+    // Sinkronisasi tambahan gol, assist, & penampilan dari laga yang baru dipanen secara otonom (baseline SCHEDULED -> FINISHED/LIVE)
+    for (const dynFix of fixtures) {
+      const origBase = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === dynFix.id);
+      if (origBase?.status !== 'SCHEDULED') continue;
+      if (dynFix.status !== 'FINISHED' && dynFix.status !== 'LIVE') continue;
+      const persibSide: 'home' | 'away' = dynFix.homeTeam.toLowerCase().includes('persib')
+        ? 'home'
+        : 'away';
+      if (dynFix.tournamentKey !== 'liga1' && dynFix.tournamentKey !== 'acl2' && dynFix.tournamentKey !== 'shopee_cup') {
+        continue;
+      }
+      const targetBucket =
+        dynFix.tournamentKey === 'acl2'
+          ? bAcl
+          : dynFix.tournamentKey === 'shopee_cup'
+          ? bShopee
+          : bLiga1;
+
+      const avail = getPlayerFixtureAvailability(player, dynFix, fixtures);
+      const lastToken = player.name.split(' ').slice(-1)[0].toLowerCase();
+      const scoredCount = (dynFix.detailedEvents || []).filter(
+        (ev) =>
+          ev.type === 'goal' &&
+          ev.team === persibSide &&
+          (ev.player.toLowerCase().includes(player.name.toLowerCase()) ||
+            (lastToken.length >= 4 && ev.player.toLowerCase().includes(lastToken)))
+      ).length;
+      const assistedCount = (dynFix.detailedEvents || []).filter(
+        (ev) =>
+          ev.type === 'goal' &&
+          ev.team === persibSide &&
+          ev.assistBy &&
+          (ev.assistBy.toLowerCase().includes(player.name.toLowerCase()) ||
+            (lastToken.length >= 4 && ev.assistBy.toLowerCase().includes(lastToken)))
+      ).length;
+
+      if (scoredCount > 0 || assistedCount > 0) {
+        targetBucket.goals += scoredCount;
+        targetBucket.assists += assistedCount;
+      }
+      if (avail.eligible && dynFix.status === 'FINISHED' && player.squadRole !== 'reserve') {
+        targetBucket.matches += 1;
+        targetBucket.minutes += player.squadRole === 'starting' ? 85 : 35;
+      }
+    }
+
     // Hitung akumulasi statistik resmi seluruh musim 2026/2027
     const totalMatches = bLiga1.matches + bAcl.matches + bShopee.matches;
     const totalGoals = bLiga1.goals + bAcl.goals + bShopee.goals;
@@ -2067,17 +2389,17 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
     year: 'numeric',
   });
 
-  // 1. Tentukan Laga Utama Awal untuk Target Scraper (hari ini / LIVE / terdekat)
-  const initialHero =
-    VERIFIED_FIXTURES_2026_2027.find((f) => isFixtureTodayWib(f.date, now) || f.status === 'LIVE') ||
-    VERIFIED_FIXTURES_2026_2027[0];
+  // 1. Tentukan Laga Prioritas Utama (LIVE -> Hari Ini -> Laga Baru Selesai yang Belum Terhidrasi Lengkap -> Terdekat)
+  const initialHero = selectPriorityTargetFixture(VERIFIED_FIXTURES_2026_2027, now);
 
-  // 2. Fetch SerpApi + Google Search News RSS + Multi-Feeds secara paralel (semua ter-singleflight!)
-  const [serpApiSnapshot, liveGoogleHeadlines, multiFeeds] = await Promise.all([
+  // 2. Fetch SerpApi + Multi-Source Free RSS + Kutipan Laporan Artikel Laga + Multi-Feeds secara paralel (semua ter-singleflight!)
+  const [serpApiSnapshot, groundTruthContext, multiFeeds] = await Promise.all([
     fetchSerpApiLiveSports(initialHero, now),
-    fetchGoogleSearchLiveMatch(initialHero, VERIFIED_FIXTURES_2026_2027),
+    fetchGoogleSearchAndReportContext(initialHero, VERIFIED_FIXTURES_2026_2027),
     fetchMultiCompetitionLiveFeeds(nowWib),
   ]);
+  const liveGoogleHeadlines = groundTruthContext.headlines;
+  const richReportParagraphs = groundTruthContext.reportParagraphs;
 
   // 3. Evaluasi & Perbaikan Mandiri Seluruh Fixtures + Muat Persistent Store
   const dynamicFixtures = verifyAndHealAllFixtures(
@@ -2111,7 +2433,7 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
     }
   }
 
-  // 4. Tentukan Sasaran Hero Match Sebelum Inferensi Groq LPU
+  // 4. Tentukan Sasaran Hero Match Sebelum Inferensi Groq LPU (prioritaskan LIVE / Hari Ini / Laga yang Belum Punya Gol & Kartu Lengkap)
   const preActiveLive = dynamicFixtures.find((f) => f.status === 'LIVE');
   const preTodayMatch = dynamicFixtures.find(
     (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
@@ -2123,8 +2445,18 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
       const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;
       return da - db;
     });
+  const preUnhydratedFinished = [...preAllFinished]
+    .reverse()
+    .find(
+      (f) =>
+        typeof f.homeScore !== 'number' ||
+        typeof f.awayScore !== 'number' ||
+        !f.detailedEvents ||
+        f.detailedEvents.length === 0
+    );
   const preLatestFinished =
-    preAllFinished.length > 0 ? preAllFinished[preAllFinished.length - 1] : dynamicFixtures[0];
+    preUnhydratedFinished ||
+    (preAllFinished.length > 0 ? preAllFinished[preAllFinished.length - 1] : dynamicFixtures[0]);
   const preHeroMatch = preActiveLive || preTodayMatch || preLatestFinished || dynamicFixtures[0];
 
   const parsedKickoff = parseIndonesianFixtureDate(preHeroMatch.date, preHeroMatch.time);
@@ -2141,29 +2473,34 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
   if (apiKey && apiKey.length > 20 && !apiKey.includes('placeholder')) {
     try {
       const collectorSystemPrompt = `Kamu adalah Groq Autonomous Live Collector Agent resmi PERSIB Bandung musim 2026/2027.
-TUGAS UTAMA: Mengekstrak status resmi pertandingan (LIVE / FINISHED / SCHEDULED), menit resmi, skor real-time, daftar gol, kartu, dan sorotan pertandingan dari Google News RSS Feed secara akurat dan tanpa halusinasi.
+TUGAS UTAMA: Mengekstrak status resmi pertandingan (LIVE / FINISHED / SCHEDULED), menit resmi, skor real-time, daftar gol (PERSIB maupun lawan), assist faktual, kartu, dan sorotan pertandingan dari Google News RSS, Bing News RSS, serta kutipan laporan pertandingan di bawah secara akurat dan tanpa halusinasi.
 
 ATURAN KRUSIAL KICK-OFF & MENIT LAGA (WAJIB DIPATUHI SECARA KETAT):
-1. DILARANG KERAS menghitung menit pertandingan berdasarkan jam dinding komputer/jadwal!
-2. Jika peluit kick-off belum ditiup di lapangan, status WAJIB "SCHEDULED", dan skor biarkan null.
-3. Status HANYA boleh "LIVE" jika headline berita jelas melaporkan laga sedang berlangsung (misal: 'sedang berlangsung', 'babak pertama', 'babak kedua', 'live score', 'menit ke-X', 'HT').
-4. Nilai liveMinute HARUS persis mengikuti menit resmi berita (contoh: "1'", "14'", "HT (Jeda)", "45+2'", "78'", "Full Time (FT)").
-5. Status "FINISHED" HANYA jika laporan peluit panjang / FT / hasil akhir sudah resmi tersedia di berita.
-6. Untuk jadwal masa depan yang belum dimainkan, status WAJIB "SCHEDULED" dan skor WAJIB null.
-7. Ekstrak pencetak gol yang disebutkan secara eksplisit di berita ke dalam goalEvents.
-8. ATURAN ANTI-HALUSINASI MUTLAK: DILARANG KERAS mengarang nama pemain assist (assistBy) ataupun kartu (cardEvents) jika tidak tertulis secara eksplisit pada headline berita! Jika gol lahir dari penalti atau bola muntah/rebound, WAJIB biarkan assistBy null atau hapus field assistBy!
-9. Untuk cardEvents, hanya masukkan nama pemain dan kartu yang benar-benar disebut secara faktual di berita. Jika tidak disebut di berita, biarkan cardEvents sebagai array kosong [].
+1. DILARANG KERAS menghitung atau menebak menit pertandingan dari jam dinding komputer atau jadwal!
+2. Jika pertandingan belum kick-off di laporan berita, status WAJIB "SCHEDULED", homeScore WAJIB null, awayScore WAJIB null, dan liveMinute gunakan jam jadwal resmi (misal "${preHeroMatch.time}").
+3. Status HANYA boleh "LIVE" jika laporan berita eksplisit menyatakan laga sedang berlangsung saat ini (bukan artikel jadwal/prediksi pra-laga).
+4. Nilai liveMinute HARUS persis mengikuti laporan resmi ("1'", "45+2'", "HT (Jeda)", "78'", "Full Time (FT)").
+5. Status "FINISHED" HANYA jika laporan peluit panjang / FT / hasil akhir sudah resmi tersedia di berita/artikel.
+6. Untuk goalEvents, WAJIB mengekstrak SEMUA gol yang tertulis di berita/artikel untuk KEDUA tim (home & away) dengan team yang tepat ("home" = ${preHeroMatch.homeTeam}, "away" = ${preHeroMatch.awayTeam}), termasuk gol penalti atau menit tambahan (misal "45+2'").
+7. ATURAN ANTI-HALUSINASI MUTLAK: DILARANG KERAS mengarang nama assist (assistBy) atau kartu (cardEvents) jika tidak tertulis eksplisit pada teks! Jika gol adalah penalti, bola rebound, atau pemberi assist tidak disebut di teks, set assistBy ke null atau hapus field assistBy!
 
 Laga Sasaran: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} (${preHeroMatch.tournament} - ${preHeroMatch.roundOrWeek}, Tanggal: ${preHeroMatch.date}, Jadwal: ${preHeroMatch.time})
 Waktu Lokal WIB Saat Ini: ${nowWibDateStr}, ${nowWib}
-Skor Saat Ini: ${typeof preHeroMatch.homeScore === 'number' ? preHeroMatch.homeScore : 'null'} - ${typeof preHeroMatch.awayScore === 'number' ? preHeroMatch.awayScore : 'null'}
+Skor Sementara/Saat Ini: ${typeof preHeroMatch.homeScore === 'number' ? preHeroMatch.homeScore : 'null'} - ${typeof preHeroMatch.awayScore === 'number' ? preHeroMatch.awayScore : 'null'}
 Status Saat Ini: ${preHeroMatch.status} (${preHeroMatch.time})
 
-Headline & Ringkasan Berita Google News Live Terkini:
+Headline Berita Terkini (Google News & Bing News RSS):
 ${
   liveGoogleHeadlines.length > 0
-    ? liveGoogleHeadlines.slice(0, 24).map((h) => `- ${h}`).join('\n')
+    ? liveGoogleHeadlines.slice(0, 20).map((h) => `- ${h}`).join('\n')
     : 'Tidak ada headline baru saat ini.'
+}
+
+Kutipan Laporan Pertandingan dari Sumber Artikel Olahraga (Gunakan untuk menit gol, pencetak gol kedua tim, penalti, & kartu):
+${
+  richReportParagraphs.length > 0
+    ? richReportParagraphs.map((p, idx) => `[Paragraf ${idx + 1}] ${p}`).join('\n')
+    : 'Tidak ada paragraf artikel tambahan untuk kueri ini.'
 }
 
 INSTRUKSI FORMAT KELUARAN:
@@ -2194,28 +2531,36 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
   ]
 }`;
 
-      const candidateModels = Array.from(new Set([model, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']));
+      const candidateModels = Array.from(
+        new Set([model, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])
+      );
       let rawContent: string | undefined;
 
       for (const activeModel of candidateModels) {
+        const requestBody: Record<string, unknown> = {
+          model: activeModel,
+          messages: [
+            { role: 'system', content: collectorSystemPrompt },
+            {
+              role: 'user',
+              content: `Ekstrak data live update lengkap pertandingan: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} dan rangkum event pertandingan resmi.`,
+            },
+          ],
+          temperature: 0.1,
+          max_tokens: 2200,
+          response_format: { type: 'json_object' },
+        };
+        if (activeModel.includes('gpt-oss')) {
+          requestBody.reasoning_effort = 'low';
+        }
+
         const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
           },
-          body: JSON.stringify({
-            model: activeModel,
-            messages: [
-              { role: 'system', content: collectorSystemPrompt },
-              {
-                role: 'user',
-                content: `Ekstrak data live update lengkap pertandingan: ${preHeroMatch.homeTeam} vs ${preHeroMatch.awayTeam} dan rangkum event pertandingan resmi.`,
-              },
-            ],
-            temperature: 0.1,
-            max_tokens: 900,
-          }),
+          body: JSON.stringify(requestBody),
         });
 
         if (res.ok) {
@@ -2267,19 +2612,19 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
             serpApiSnapshot?.matchedSpotlight && serpApiSnapshot.matchId === preHeroMatch.id
           );
 
-          const parsedHome = serpAuthoritativeForHero
-            ? serpApiSnapshot?.homeScore ?? preHeroMatch.homeScore ?? 0
-            : typeof parsed.homeScore === 'number'
-            ? parsed.homeScore
-            : preHeroMatch.homeScore ?? 0;
-          const parsedAway = serpAuthoritativeForHero
-            ? serpApiSnapshot?.awayScore ?? preHeroMatch.awayScore ?? 0
-            : typeof parsed.awayScore === 'number'
-            ? parsed.awayScore
-            : preHeroMatch.awayScore ?? 0;
           const parsedStatus = serpAuthoritativeForHero
             ? serpApiSnapshot?.status ?? preHeroMatch.status
             : parsed.status || preHeroMatch.status;
+          const parsedHome: number | undefined = serpAuthoritativeForHero
+            ? serpApiSnapshot?.homeScore ?? preHeroMatch.homeScore
+            : typeof parsed.homeScore === 'number'
+            ? parsed.homeScore
+            : preHeroMatch.homeScore;
+          const parsedAway: number | undefined = serpAuthoritativeForHero
+            ? serpApiSnapshot?.awayScore ?? preHeroMatch.awayScore
+            : typeof parsed.awayScore === 'number'
+            ? parsed.awayScore
+            : preHeroMatch.awayScore;
           const resolvedMinute = serpAuthoritativeForHero
             ? serpApiSnapshot?.liveMinute || preHeroMatch.time
             : parsed.liveMinute || preHeroMatch.time;
@@ -2312,8 +2657,12 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   ).slice(0, 5);
                 }
               } else {
-                targetFix.homeScore = parsedHome;
-                targetFix.awayScore = parsedAway;
+                const hasNumericScores =
+                  typeof parsedHome === 'number' && typeof parsedAway === 'number';
+                if (hasNumericScores) {
+                  targetFix.homeScore = parsedHome;
+                  targetFix.awayScore = parsedAway;
+                }
                 targetFix.status = parsedStatus;
                 if (resolvedMinute) {
                   targetFix.time = resolvedMinute;
@@ -2366,6 +2715,16 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   }
                 }
 
+                // Sort events chronologically by minute (e.g. 45+2' before 48' before 78')
+                const parseEventMinuteNum = (m: string): number => {
+                  const match = m.match(/(\d{1,3})(?:\+(\d{1,2}))?/);
+                  if (!match) return 999;
+                  return parseInt(match[1], 10) * 10 + (match[2] ? parseInt(match[2], 10) : 0);
+                };
+                groqDetailed.sort(
+                  (a, b) => parseEventMinuteNum(a.minute) - parseEventMinuteNum(b.minute)
+                );
+
                 if (groqDetailed.length > 0) {
                   targetFix.detailedEvents = groqDetailed;
                   const goalList = groqDetailed
@@ -2405,10 +2764,13 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   }
 
                   if (parsedStatus === 'FINISHED') {
+                    const scoreStr = hasNumericScores
+                      ? `${parsedHome} - ${parsedAway}`
+                      : 'Selesai';
                     synthesizedTimeline.push({
                       minute: 'FT',
                       type: 'chance',
-                      text: `Peluit panjang! ${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (Full Time)`,
+                      text: `Peluit panjang! ${targetFix.homeTeam} ${scoreStr} ${targetFix.awayTeam} (Full Time)`,
                     });
                   }
 
@@ -2416,6 +2778,7 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 }
 
                 if (
+                  hasNumericScores &&
                   Array.isArray(parsed.possession) &&
                   parsed.possession.length === 2 &&
                   !targetFix.statsSummary
@@ -2438,11 +2801,11 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   targetFix.statsSummary = stats;
                 }
 
-                if (parsedStatus === 'FINISHED') {
+                if (parsedStatus === 'FINISHED' && hasNumericScores) {
                   targetFix.aggregateScore = `${targetFix.homeTeam} ${parsedHome} - ${parsedAway} ${targetFix.awayTeam} (FT)`;
                 }
 
-                savePersistedFixturePatch(targetFix, 'Groq LPU + Google News RSS');
+                savePersistedFixturePatch(targetFix, 'Groq LPU + Bing & Google News Grounding');
               }
             }
           }

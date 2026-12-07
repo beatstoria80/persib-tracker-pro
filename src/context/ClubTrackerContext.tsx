@@ -24,7 +24,6 @@ import {
   FINANCIAL_OVERVIEW_2026_2027,
   TOP_SCORERS_2026_2027,
 } from '@/data/persib-data';
-import { parseIndonesianFixtureDate } from '@/lib/groq';
 import { computeDynamicPlayerStats } from '@/lib/groq-collector';
 
 export type AppThemeState = 'minimal' | 'pro';
@@ -214,16 +213,20 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
   const merged = incoming.map((fix) => {
     const saved = storedMap[fix.id];
     const hasIncomingScore = typeof fix.homeScore === 'number' && typeof fix.awayScore === 'number';
-    const hasIncomingEvents = Boolean((fix.events && fix.events.length > 0) || (fix.detailedEvents && fix.detailedEvents.length > 0));
+    const hasIncomingDetailed = Boolean(fix.detailedEvents && fix.detailedEvents.length > 0);
+    const hasIncomingEvents = Boolean((fix.events && fix.events.length > 0) || hasIncomingDetailed);
 
     // If static/incoming fixture has complete data, persist it when LIVE or FINISHED
     if ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) {
       const incomingSum = (fix.homeScore ?? 0) + (fix.awayScore ?? 0);
       const savedSum = (saved?.homeScore ?? 0) + (saved?.awayScore ?? 0);
+      const savedHasDetailed = Boolean(saved?.detailedEvents && saved.detailedEvents.length > 0);
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
-        (fix.status !== 'FINISHED' || (incomingSum === 0 && savedSum > 0 && !hasIncomingEvents));
+        (fix.status !== 'FINISHED' ||
+          (incomingSum === 0 && savedSum > 0 && !hasIncomingDetailed) ||
+          (savedHasDetailed && !hasIncomingDetailed));
 
       if (keepSaved && saved) {
         return {
@@ -558,42 +561,10 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
 
     const interval = setInterval(syncBackground, 15000);
 
-    // 1-second fallback minute ticker ONLY when server has not provided a specific live minute (e.g. generic "LIVE")
-    const liveClockInterval = setInterval(() => {
-      setFixtures((prev) => {
-        const hasLive = prev.some((f) => f.status === 'LIVE');
-        if (!hasLive) return prev;
-        const now = new Date();
-        return prev.map((f) => {
-          if (f.status !== 'LIVE') return f;
-          const hasOfficialMinute =
-            /\d+'/.test(f.time || '') || /HT|Jeda|Babak/i.test(f.time || '');
-          if (hasOfficialMinute) return f;
-
-          const origTime = VERIFIED_FIXTURES_2026_2027.find((orig) => orig.id === f.id)?.time || '19:15 WIB';
-          const kickoff = parseIndonesianFixtureDate(f.date, origTime);
-          if (!kickoff) return f;
-          const diffMin = Math.floor((now.getTime() - kickoff.getTime()) / 60000);
-          if (diffMin < 0 || diffMin > 145) return f;
-          let liveMinute = `${diffMin + 1}'`;
-          if (diffMin >= 45 && diffMin < 60) {
-            liveMinute = 'HT (Jeda)';
-          } else if (diffMin >= 60 && diffMin <= 105) {
-            liveMinute = `${diffMin - 15}'`;
-          } else if (diffMin > 105) {
-            liveMinute = `90+${diffMin - 105}'`;
-          }
-          if (f.time === liveMinute) return f;
-          return { ...f, time: liveMinute };
-        });
-      });
-    }, 1000);
-
     return () => {
       isSubscribed = false;
       clearTimeout(timeout);
       clearInterval(interval);
-      clearInterval(liveClockInterval);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

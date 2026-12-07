@@ -41,6 +41,17 @@ interface NodeOsLike {
 function getServerModules(): { fs: NodeFsLike; path: NodePathLike; os: NodeOsLike } | null {
   if (typeof window !== 'undefined') return null;
   try {
+    const getBuiltin = (
+      process as unknown as { getBuiltinModule?: (id: string) => unknown }
+    ).getBuiltinModule;
+    if (typeof getBuiltin === 'function') {
+      const fsMod = getBuiltin('fs') as NodeFsLike | null;
+      const pathMod = getBuiltin('path') as NodePathLike | null;
+      const osMod = getBuiltin('os') as NodeOsLike | null;
+      if (fsMod && pathMod && osMod) {
+        return { fs: fsMod, path: pathMod, os: osMod };
+      }
+    }
     const req = new Function('m', 'return typeof require !== "undefined" ? require(m) : null') as (
       m: string
     ) => unknown;
@@ -154,23 +165,49 @@ export function savePersistedFixturePatch(
   }
 
   const nextEvents =
-    fixture.events && fixture.events.length > 0 ? fixture.events : existing?.events;
+    fixture.events && fixture.events.length >= (existing?.events?.length ?? 0) && fixture.events.length > 0
+      ? fixture.events
+      : existing?.events;
   const nextDetailed =
-    fixture.detailedEvents && fixture.detailedEvents.length > 0
+    fixture.detailedEvents &&
+    fixture.detailedEvents.length >= (existing?.detailedEvents?.length ?? 0) &&
+    fixture.detailedEvents.length > 0
       ? fixture.detailedEvents
       : existing?.detailedEvents;
   const nextHighlights =
-    fixture.highlights && fixture.highlights.length > 0
+    fixture.highlights &&
+    fixture.highlights.length >= (existing?.highlights?.length ?? 0) &&
+    fixture.highlights.length > 0
       ? fixture.highlights
       : existing?.highlights;
   const nextStats = fixture.statsSummary || existing?.statsSummary;
   const nextScorers =
-    fixture.scorers && fixture.scorers.length > 0 ? fixture.scorers : existing?.scorers;
+    fixture.scorers &&
+    fixture.scorers.length >= (existing?.scorers?.length ?? 0) &&
+    fixture.scorers.length > 0
+      ? fixture.scorers
+      : existing?.scorers;
 
-  const homeScore =
-    typeof fixture.homeScore === 'number' ? fixture.homeScore : existing?.homeScore;
-  const awayScore =
-    typeof fixture.awayScore === 'number' ? fixture.awayScore : existing?.awayScore;
+  const existingHasGoals = (existing?.homeScore ?? 0) + (existing?.awayScore ?? 0) > 0;
+  const incomingHasScores =
+    typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number';
+  const incomingHasGoals = (fixture.homeScore ?? 0) + (fixture.awayScore ?? 0) > 0;
+  const incomingHasDetailed = Boolean(fixture.detailedEvents && fixture.detailedEvents.length > 0);
+
+  // Guard against unverified 0-0 overwriting verified non-zero match score unless backed by detailedEvents
+  const keepExistingScores =
+    existingHasGoals && (!incomingHasScores || (!incomingHasGoals && !incomingHasDetailed));
+
+  const homeScore = keepExistingScores
+    ? existing?.homeScore
+    : incomingHasScores
+    ? fixture.homeScore
+    : existing?.homeScore;
+  const awayScore = keepExistingScores
+    ? existing?.awayScore
+    : incomingHasScores
+    ? fixture.awayScore
+    : existing?.awayScore;
 
   const patch: PersistedFixturePatch = {
     id: fixture.id,
