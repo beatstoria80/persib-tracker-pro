@@ -262,7 +262,19 @@ function fixtureNeedsHydration(f: MatchFixture): boolean {
   const incompleteGoals = expectedGoals > 0 && recordedGoals < expectedGoals;
   const missingOfficialLiga1Stats =
     f.tournamentKey === 'liga1' && f.status === 'FINISHED' && !f.statsSummary;
-  return f.status !== 'FINISHED' || missingScore || missingDetails || incompleteGoals || missingOfficialLiga1Stats;
+  const hasRealYoutube = Boolean(
+    f.youtubeHighlightId ||
+      (f.videoHighlightUrl && !f.videoHighlightUrl.includes('/results?search_query='))
+  );
+  const missingOfficialYoutube = f.status === 'FINISHED' && !hasRealYoutube;
+  return (
+    f.status !== 'FINISHED' ||
+    missingScore ||
+    missingDetails ||
+    incompleteGoals ||
+    missingOfficialLiga1Stats ||
+    missingOfficialYoutube
+  );
 }
 
 /**
@@ -1084,6 +1096,266 @@ export async function fetchOfficialILeagueMatchSummary(
   }
 }
 
+interface YouTubeDiscoveredItem {
+  kind: 'video' | 'short';
+  id: string;
+  title: string;
+  channel: string;
+  lengthText: string;
+}
+
+interface MatchYouTubeMediaResult {
+  youtubeHighlightId?: string;
+  videoHighlightUrl?: string;
+  goalClipsByPlayer: Map<string, { id: string; isShort: boolean }>;
+}
+
+const youtubeMediaCache = new Map<
+  string,
+  { data: MatchYouTubeMediaResult; timestamp: number }
+>();
+const YOUTUBE_MEDIA_TTL_MS = 10 * 60 * 1000;
+
+async function queryYouTubeInitialResults(searchQuery: string): Promise<YouTubeDiscoveredItem[]> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8500);
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}`;
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+      },
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return [];
+
+    const html = await res.text();
+    const startMarker = 'var ytInitialData = ';
+    const startIdx = html.indexOf(startMarker);
+    if (startIdx === -1) return [];
+    const jsonStart = startIdx + startMarker.length;
+    const endIdx = html.indexOf(';</script>', jsonStart);
+    if (endIdx === -1) return [];
+
+    const data = JSON.parse(html.slice(jsonStart, endIdx)) as {
+      contents?: {
+        twoColumnSearchResultsRenderer?: {
+          primaryContents?: { sectionListRenderer?: { contents?: unknown[] } };
+        };
+      };
+    };
+    const contents =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+        ?.contents || [];
+    const results: YouTubeDiscoveredItem[] = [];
+    const seenIds = new Set<string>();
+
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const obj = node as Record<string, unknown>;
+      if (obj.videoRenderer && typeof obj.videoRenderer === 'object') {
+        const vr = obj.videoRenderer as {
+          videoId?: string;
+          title?: { runs?: Array<{ text?: string }> };
+          ownerText?: { runs?: Array<{ text?: string }> };
+          longBylineText?: { runs?: Array<{ text?: string }> };
+          lengthText?: { simpleText?: string };
+        };
+        if (vr.videoId && !seenIds.has(vr.videoId)) {
+          seenIds.add(vr.videoId);
+          results.push({
+            kind: 'video',
+            id: vr.videoId,
+            title: vr.title?.runs?.map((r) => r.text || '').join('') || '',
+            channel:
+              vr.ownerText?.runs?.[0]?.text ||
+              vr.longBylineText?.runs?.[0]?.text ||
+              '',
+            lengthText: vr.lengthText?.simpleText || '',
+          });
+        }
+      } else if (obj.shortsLockupViewModel && typeof obj.shortsLockupViewModel === 'object') {
+        const sm = obj.shortsLockupViewModel as {
+          onTap?: { innertubeCommand?: { reelWatchEndpoint?: { videoId?: string } } };
+          overlayMetadata?: { primaryText?: { content?: string } };
+          accessibilityText?: string;
+        };
+        const sid = sm.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+        if (sid && !seenIds.has(sid)) {
+          seenIds.add(sid);
+          results.push({
+            kind: 'short',
+            id: sid,
+            title: sm.overlayMetadata?.primaryText?.content || sm.accessibilityText || '',
+            channel: '',
+            lengthText: 'Shorts',
+          });
+        }
+      }
+
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+      } else {
+        for (const val of Object.values(obj)) walk(val);
+      }
+    };
+
+    walk(contents);
+    return results.slice(0, 24);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Autonomous Official YouTube Video Collector (Zero API Key & Zero Dummy Video)
+ * Discovers real broadcaster/club highlight videos (Indosiar, PERSIB TV, RCTI, The AFC Hub, I-League)
+ * and matching goal Shorts/clips for any finished/active PERSIB match.
+ */
+export async function fetchOfficialYouTubeMatchMedia(
+  fixture: MatchFixture
+): Promise<MatchYouTubeMediaResult | null> {
+  if (fixture.status !== 'FINISHED' && fixture.status !== 'LIVE') return null;
+
+  const isPersibHome = fixture.homeTeam.toLowerCase().includes('persib');
+  const oppRaw = (isPersibHome ? fixture.awayTeam : fixture.homeTeam)
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim();
+  if (/\b(runner-up|undian|tba|menunggu)\b/i.test(oppRaw)) return null;
+
+  const oppToken = oppRaw.split(/\s+/)[0].toLowerCase();
+  const cached = youtubeMediaCache.get(fixture.id);
+  if (cached && Date.now() - cached.timestamp < YOUTUBE_MEDIA_TTL_MS) {
+    return cached.data;
+  }
+
+  const yearMatch = fixture.date.match(/\b(20\d{2})\b/);
+  const fixtureYear = yearMatch ? yearMatch[1] : '2026';
+  const compKeyword =
+    fixture.tournamentKey === 'acl2'
+      ? 'ACL Two'
+      : fixture.tournamentKey === 'shopee_cup'
+      ? 'Shopee Cup'
+      : 'BRI Super League';
+  const homeClean = fixture.homeTeam.replace(/\s*\([^)]*\)/g, '').trim();
+  const awayClean = fixture.awayTeam.replace(/\s*\([^)]*\)/g, '').trim();
+
+  const goalEvents = (fixture.detailedEvents || []).filter((e) => e.type === 'goal');
+  const scorerLastNames = Array.from(
+    new Set(
+      goalEvents
+        .map((g) => foldDiacritics(g.player).split(/\s+/).slice(-1)[0])
+        .filter((s) => s.length >= 4)
+    )
+  ).slice(0, 4);
+
+  const [highlightCandidates, goalClipCandidates] = await Promise.all([
+    queryYouTubeInitialResults(`${homeClean} vs ${awayClean} Highlights ${compKeyword} ${fixtureYear}`),
+    scorerLastNames.length > 0
+      ? queryYouTubeInitialResults(`gol ${homeClean} vs ${awayClean} ${scorerLastNames.join(' ')} #shorts`)
+      : queryYouTubeInitialResults(`gol ${homeClean} vs ${awayClean} #shorts`),
+  ]);
+
+  const forbiddenNoiseRegex =
+    /\b(pes\s*\d*|efootball|fifa\s*\d*|fc\s*2[456]|gameplay|simulasi|prediksi|cara nonton|link live|live streaming|react|reaction)\b/i;
+  const officialChannelRegex =
+    /^(indosiar|persib|persib tv|official\s+\w+|rcti|rcti\s+sports|the\s+afc\s+hub|afc|asean\s+united|vidio|i\.?league|liga\s*1|vision\+)/i;
+
+  const scoreStrA =
+    typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number'
+      ? `${fixture.homeScore}-${fixture.awayScore}`
+      : '';
+  const scoreStrB =
+    typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number'
+      ? `${fixture.awayScore}-${fixture.homeScore}`
+      : '';
+
+  const isWrongSeasonYear = (titleLower: string): boolean => {
+    if (fixtureYear === '2026') {
+      return /\b(2023|2024|2025|2024\/25|2025\/26|2025-26)\b/.test(titleLower);
+    }
+    return false;
+  };
+
+  let bestHighlight: { id: string; score: number } | null = null;
+  for (const item of highlightCandidates) {
+    if (item.kind !== 'video') continue;
+    const tLow = foldDiacritics(item.title);
+    if (forbiddenNoiseRegex.test(tLow)) continue;
+    if (!tLow.includes('persib') || !tLow.includes(oppToken)) continue;
+
+    let pts = 0;
+    if (officialChannelRegex.test(item.channel.trim())) pts += 80;
+    if (/highlight|cuplikan|full\s*match/i.test(tLow)) pts += 30;
+    if (scoreStrA && (tLow.includes(scoreStrA) || tLow.includes(scoreStrB))) pts += 15;
+    if (tLow.includes(fixtureYear) || tLow.includes('2026/27') || tLow.includes('2026-27')) pts += 20;
+    if (isWrongSeasonYear(tLow)) pts -= 90;
+
+    if (!bestHighlight || pts > bestHighlight.score) {
+      bestHighlight = { id: item.id, score: pts };
+    }
+  }
+
+  const allClipPool = [...goalClipCandidates, ...highlightCandidates];
+  const goalClipsByPlayer = new Map<string, { id: string; isShort: boolean }>();
+  const usedClipIds = new Set<string>();
+  const allScorerLastNames = goalEvents
+    .map((g) => foldDiacritics(g.player).split(/\s+/).slice(-1)[0])
+    .filter((s) => s.length >= 4);
+
+  for (const gev of goalEvents) {
+    const pFolded = foldDiacritics(gev.player);
+    const pLast = pFolded.split(/\s+/).slice(-1)[0];
+    if (pLast.length < 4) continue;
+
+    let bestClip: { id: string; isShort: boolean; score: number } | null = null;
+    for (const item of allClipPool) {
+      const tLow = foldDiacritics(item.title);
+      if (forbiddenNoiseRegex.test(tLow) || isWrongSeasonYear(tLow)) continue;
+      if (!tLow.includes(pLast)) continue;
+      if (!tLow.includes('persib') && !tLow.includes(oppToken)) continue;
+
+      let pts = 0;
+      if (item.kind === 'short') pts += 35;
+      if (/\bgol\b|\bgoal\b|\bgoool\b/.test(tLow)) pts += 25;
+      if (tLow.includes('persib') && tLow.includes(oppToken)) pts += 20;
+      if (officialChannelRegex.test(item.channel.trim())) pts += 45;
+      if (scoreStrA && (tLow.includes(scoreStrA) || tLow.includes(scoreStrB))) pts += 10;
+
+      const otherScorerCount = allScorerLastNames.filter(
+        (other) => other !== pLast && tLow.includes(other)
+      ).length;
+      pts -= otherScorerCount * 20;
+      if (usedClipIds.has(item.id)) pts -= 55;
+
+      if (!bestClip || pts > bestClip.score) {
+        bestClip = { id: item.id, isShort: item.kind === 'short', score: pts };
+      }
+    }
+
+    if (bestClip && bestClip.score >= 35) {
+      usedClipIds.add(bestClip.id);
+      goalClipsByPlayer.set(pFolded, { id: bestClip.id, isShort: bestClip.isShort });
+    }
+  }
+
+  const out: MatchYouTubeMediaResult = {
+    youtubeHighlightId: bestHighlight && bestHighlight.score >= 20 ? bestHighlight.id : undefined,
+    videoHighlightUrl:
+      bestHighlight && bestHighlight.score >= 20
+        ? `https://www.youtube.com/watch?v=${bestHighlight.id}`
+        : undefined,
+    goalClipsByPlayer,
+  };
+
+  youtubeMediaCache.set(fixture.id, { data: out, timestamp: Date.now() });
+  return out;
+}
+
 export interface RichGroundTruthContext {
   headlines: string[];
   reportParagraphs: string[];
@@ -1900,11 +2172,8 @@ function hydrateMatchDetailsFromHeadlines(
     fixture.opponentSquad = getOpponentSquad(opponentRaw);
   }
 
-  if (!fixture.videoHighlightUrl) {
-    const queryOpp = opponentRaw.replace(/\s*\([^)]*\)/g, '').trim();
-    fixture.videoHighlightUrl = `https://www.youtube.com/results?search_query=highlight+${encodeURIComponent(
-      fixture.homeTeam.includes('PERSIB') ? 'persib' : queryOpp
-    )}+vs+${encodeURIComponent(fixture.homeTeam.includes('PERSIB') ? queryOpp : 'persib')}`;
+  if (fixture.videoHighlightUrl && fixture.videoHighlightUrl.includes('/results?search_query=')) {
+    fixture.videoHighlightUrl = undefined;
   }
 
   const cleanHeadlines = relevantHeadlines
@@ -2006,8 +2275,18 @@ export function verifyAndHealAllFixtures(
       if (persisted.statsSummary && !isFakePlaceholderStats(persisted.statsSummary)) {
         fixture.statsSummary = persisted.statsSummary;
       }
-      if (persisted.videoHighlightUrl && !fixture.videoHighlightUrl) {
+      if (persisted.youtubeHighlightId && !fixture.youtubeHighlightId) {
+        fixture.youtubeHighlightId = persisted.youtubeHighlightId;
+      }
+      if (
+        persisted.videoHighlightUrl &&
+        !persisted.videoHighlightUrl.includes('/results?search_query=') &&
+        !fixture.videoHighlightUrl
+      ) {
         fixture.videoHighlightUrl = persisted.videoHighlightUrl;
+      }
+      if (fixture.videoHighlightUrl?.includes('/results?search_query=')) {
+        fixture.videoHighlightUrl = undefined;
       }
     }
 
@@ -3078,6 +3357,7 @@ ATURAN KRUSIAL KICK-OFF & MENIT LAGA (WAJIB DIPATUHI SECARA KETAT):
 7. BAHASA & NAMA PEMAIN WAJIB:
    - Seluruh teks bulletin, highlights, dan detail WAJIB menggunakan Bahasa Indonesia resmi dan profesional (JANGAN berbahasa Inggris).
    - Gabungkan bukti lintas headline dan paragraf artikel: DILARANG KERAS menulis placeholder seperti "Unnamed", "Unknown", atau "Persib scorer". Cari nama lengkap pemain pada seluruh daftar headline maupun paragraf artikel!
+   - Klip video gol dan highlight disinkronkan otonom dari kanal resmi YouTube (Indosiar, PERSIB TV, RCTI, The AFC Hub, I-League); JANGAN pernah membuat atau menyebut link pencarian atau video dummy lokal!
 8. ATURAN ANTI-HALUSINASI MUTLAK:
    - Untuk assistBy: HANYA isi jika tertulis eksplisit di berita/artikel (contoh: "memanfaatkan umpan Julio Cesar" -> assistBy "Julio Cesar", "umpan Thom Haye" -> assistBy "Thom Haye", "operan Barros" -> assistBy "Uilliam Barros"). Jika gol adalah penalti atau assist tidak disebut di teks, WAJIB set assistBy ke null.
    - Untuk cardEvents: HANYA isi kartu kuning/merah yang tertulis eksplisit nama pemainnya di teks.
@@ -3547,6 +3827,56 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
       }
     } catch (err) {
       console.warn('Groq live collector background extraction fallback:', err);
+    }
+  }
+
+  // 5b. Autonomous Official YouTube Highlight & Goal Clips Collector (runs even if Groq quota/key is offline, zero dummy fallback!)
+  const ytCandidate = dynamicFixtures.find((f) => f.id === preHeroMatch.id);
+  if (
+    ytCandidate &&
+    (ytCandidate.status === 'FINISHED' || ytCandidate.status === 'LIVE') &&
+    (!ytCandidate.youtubeHighlightId ||
+      (ytCandidate.detailedEvents || []).some(
+        (e) => e.type === 'goal' && !e.youtubeShortsId && !e.youtubeId
+      ))
+  ) {
+    const ytMedia = await fetchOfficialYouTubeMatchMedia(ytCandidate);
+    if (ytMedia) {
+      if (ytMedia.youtubeHighlightId && !ytCandidate.youtubeHighlightId) {
+        ytCandidate.youtubeHighlightId = ytMedia.youtubeHighlightId;
+      }
+      if (ytMedia.videoHighlightUrl && !ytCandidate.videoHighlightUrl) {
+        ytCandidate.videoHighlightUrl = ytMedia.videoHighlightUrl;
+      }
+      if (ytCandidate.detailedEvents && ytCandidate.detailedEvents.length > 0) {
+        ytCandidate.detailedEvents = ytCandidate.detailedEvents.map((ev) => {
+          if (ev.type !== 'goal') return ev;
+          const pFolded = foldDiacritics(ev.player);
+          const matchedClip = ytMedia.goalClipsByPlayer.get(pFolded);
+          return {
+            ...ev,
+            youtubeShortsId:
+              ev.youtubeShortsId || (matchedClip?.isShort ? matchedClip.id : undefined),
+            youtubeShortsUrl:
+              ev.youtubeShortsUrl ||
+              (matchedClip?.isShort
+                ? `https://www.youtube.com/shorts/${matchedClip.id}`
+                : undefined),
+            youtubeId:
+              ev.youtubeId ||
+              (!matchedClip?.isShort && matchedClip
+                ? matchedClip.id
+                : ytMedia.youtubeHighlightId || ytCandidate.youtubeHighlightId),
+            youtubeUrl:
+              ev.youtubeUrl ||
+              (ytMedia.videoHighlightUrl || ytCandidate.videoHighlightUrl),
+          };
+        });
+      }
+      savePersistedFixturePatch(
+        ytCandidate,
+        'Official YouTube Highlights & Clips + I-League + Groq LPU'
+      );
     }
   }
 

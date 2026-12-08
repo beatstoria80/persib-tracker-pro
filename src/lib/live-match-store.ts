@@ -16,6 +16,7 @@ export interface PersistedFixturePatch {
   events?: MatchFixture['events'];
   detailedEvents?: MatchEventItem[];
   statsSummary?: MatchStatsSummary;
+  youtubeHighlightId?: string;
   videoHighlightUrl?: string;
   updatedAt: number;
   source: string;
@@ -168,11 +169,29 @@ export function savePersistedFixturePatch(
     fixture.events && fixture.events.length >= (existing?.events?.length ?? 0) && fixture.events.length > 0
       ? fixture.events
       : existing?.events;
+  const incomingHasVideoMedia = Boolean(
+    fixture.detailedEvents?.some((e) => e.youtubeShortsId || e.youtubeId)
+  );
   const nextDetailed =
     fixture.detailedEvents &&
-    fixture.detailedEvents.length >= (existing?.detailedEvents?.length ?? 0) &&
-    fixture.detailedEvents.length > 0
-      ? fixture.detailedEvents
+    fixture.detailedEvents.length > 0 &&
+    (fixture.detailedEvents.length >= (existing?.detailedEvents?.length ?? 0) || incomingHasVideoMedia)
+      ? fixture.detailedEvents.map((ev) => {
+          const prevEv = existing?.detailedEvents?.find(
+            (pe) =>
+              pe.type === ev.type &&
+              pe.player.toLowerCase() === ev.player.toLowerCase()
+          );
+          if (!prevEv) return ev;
+          return {
+            ...ev,
+            youtubeShortsId: ev.youtubeShortsId || prevEv.youtubeShortsId,
+            youtubeShortsUrl: ev.youtubeShortsUrl || prevEv.youtubeShortsUrl,
+            youtubeId: ev.youtubeId || prevEv.youtubeId,
+            youtubeUrl: ev.youtubeUrl || prevEv.youtubeUrl,
+            assistBy: ev.assistBy || prevEv.assistBy,
+          };
+        })
       : existing?.detailedEvents;
   const nextHighlights =
     fixture.highlights &&
@@ -221,6 +240,9 @@ export function savePersistedFixturePatch(
     ? fixture.awayScore
     : existing?.awayScore;
 
+  const cleanVideoUrl = (u?: string): string | undefined =>
+    u && !u.includes('/results?search_query=') ? u : undefined;
+
   const patch: PersistedFixturePatch = {
     id: fixture.id,
     status: fixture.status,
@@ -233,7 +255,8 @@ export function savePersistedFixturePatch(
     events: nextEvents,
     detailedEvents: nextDetailed,
     statsSummary: nextStats,
-    videoHighlightUrl: fixture.videoHighlightUrl || existing?.videoHighlightUrl,
+    youtubeHighlightId: fixture.youtubeHighlightId || existing?.youtubeHighlightId,
+    videoHighlightUrl: cleanVideoUrl(fixture.videoHighlightUrl) || cleanVideoUrl(existing?.videoHighlightUrl),
     updatedAt: Date.now(),
     source,
   };

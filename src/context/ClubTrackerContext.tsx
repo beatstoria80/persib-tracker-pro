@@ -238,9 +238,13 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
     if ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) {
       const incomingSum = (fix.homeScore ?? 0) + (fix.awayScore ?? 0);
       const savedSum = (saved?.homeScore ?? 0) + (saved?.awayScore ?? 0);
+      const cleanVideoUrl = (u?: string): string | undefined =>
+        u && !u.includes('/results?search_query=') ? u : undefined;
+      const incomingHasNewYt = Boolean(fix.youtubeHighlightId && !saved?.youtubeHighlightId);
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
+        !incomingHasNewYt &&
         (fix.status !== 'FINISHED' ||
           (incomingSum === 0 && savedSum > 0 && !hasIncomingDetailed) ||
           savedDetailedCount > incomingDetailedCount);
@@ -258,6 +262,8 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
           events: saved.events && saved.events.length > 0 ? saved.events : fix.events,
           detailedEvents: savedDetailedCount > 0 ? saved.detailedEvents : fix.detailedEvents,
           statsSummary: cleanSavedStats || cleanFixStats,
+          youtubeHighlightId: saved.youtubeHighlightId || fix.youtubeHighlightId,
+          videoHighlightUrl: cleanVideoUrl(saved.videoHighlightUrl) || cleanVideoUrl(fix.videoHighlightUrl),
         };
       }
 
@@ -272,10 +278,13 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
         events: fix.events,
         detailedEvents: fix.detailedEvents,
         statsSummary: cleanFixStats,
+        youtubeHighlightId: fix.youtubeHighlightId,
+        videoHighlightUrl: cleanVideoUrl(fix.videoHighlightUrl),
       };
       return {
         ...fix,
         statsSummary: cleanFixStats,
+        videoHighlightUrl: cleanVideoUrl(fix.videoHighlightUrl),
       };
     }
 
@@ -293,6 +302,8 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
         events: saved.events || fix.events,
         detailedEvents: saved.detailedEvents || fix.detailedEvents,
         statsSummary: saved.statsSummary || fix.statsSummary,
+        youtubeHighlightId: saved.youtubeHighlightId || fix.youtubeHighlightId,
+        videoHighlightUrl: saved.videoHighlightUrl || fix.videoHighlightUrl,
       };
     }
 

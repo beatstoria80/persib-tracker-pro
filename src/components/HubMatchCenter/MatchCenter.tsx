@@ -371,18 +371,7 @@ export function MatchCenter() {
     return match ? match[1] : null;
   };
 
-  const resolvePlayerClipUrl = (playerName: string, explicitVideoUrl?: string): string | undefined => {
-    if (explicitVideoUrl) return explicitVideoUrl;
-    const clean = playerName.toLowerCase().trim();
-    if (!clean) return undefined;
-    const matched = players.find((p) => {
-      const candidate = p.name.toLowerCase();
-      return candidate === clean || candidate.includes(clean) || clean.includes(candidate.split(' ')[0]);
-    });
-    return matched?.videoUrl;
-  };
-
-  // REFACTOR: Open Goal Video strictly inside system-configured in-app pop-up window (never navigates to new page)
+  // REFACTOR: Open Goal Video strictly from real official YouTube match clips/highlights (no dummy MP4 showcase fallbacks)
   const handleOpenGoalVideo = (
     event: {
       player: string;
@@ -419,29 +408,34 @@ export function MatchCenter() {
     const fullHighlightYtId =
       fixture.youtubeHighlightId || extractYouTubeId(fixture.videoHighlightUrl) || undefined;
 
-    // Priority 2: Full highlight video ID if available
+    // Priority 2: Explicit YouTube video ID or official match highlight YouTube ID
     const resolvedYtId =
       resolvedShortsId ||
       event.youtubeId ||
       extractYouTubeId(event.youtubeUrl) ||
       fullHighlightYtId;
 
-    const resolvedLocalVideoUrl = resolvePlayerClipUrl(event.player, event.videoUrl);
+    // Only keep explicit event-level videoUrl; NEVER fall back to dummy player intro MP4 clips
+    const explicitEventVideoUrl = event.videoUrl;
     const isShorts = Boolean(resolvedShortsId);
+    const safeMatchHighlightUrl =
+      fixture.videoHighlightUrl && !fixture.videoHighlightUrl.includes('/results?search_query=')
+        ? fixture.videoHighlightUrl
+        : undefined;
     const externalUrl = resolvedShortsId
       ? `https://www.youtube.com/shorts/${resolvedShortsId}`
       : resolvedYtId
       ? `https://www.youtube.com/watch?v=${resolvedYtId}`
-      : undefined;
+      : safeMatchHighlightUrl;
 
     const preferredVideoType: 'youtube' | 'mp4' =
-      videoPopupConfig.defaultSource === 'mp4' && resolvedLocalVideoUrl
+      videoPopupConfig.defaultSource === 'mp4' && explicitEventVideoUrl && !resolvedYtId
         ? 'mp4'
-        : videoPopupConfig.defaultSource === 'youtube' && resolvedYtId
-        ? 'youtube'
         : resolvedYtId
         ? 'youtube'
-        : 'mp4';
+        : explicitEventVideoUrl
+        ? 'mp4'
+        : 'youtube';
 
     setIsVideoPopupSettingsOpen(false);
     setActiveGoalVideo({
@@ -450,7 +444,7 @@ export function MatchCenter() {
       isShorts,
       youtubeId: resolvedYtId || undefined,
       fullHighlightYoutubeId: fullHighlightYtId,
-      videoUrl: resolvedLocalVideoUrl,
+      videoUrl: explicitEventVideoUrl,
       scorer: event.player,
       minute: event.minute,
       detail: event.detail,
@@ -467,9 +461,13 @@ export function MatchCenter() {
       else if (fixture.id === 'acl2-26-md5') resolvedYtId = 'GNryrK9C_vQ';
     }
 
+    const safeHighlightUrl =
+      fixture.videoHighlightUrl && !fixture.videoHighlightUrl.includes('/results?search_query=')
+        ? fixture.videoHighlightUrl
+        : undefined;
     const externalUrl = resolvedYtId
       ? `https://www.youtube.com/watch?v=${resolvedYtId}`
-      : fixture.videoHighlightUrl;
+      : safeHighlightUrl;
 
     setIsVideoPopupSettingsOpen(false);
     setActiveGoalVideo({
