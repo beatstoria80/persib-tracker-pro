@@ -392,6 +392,24 @@ interface SerpApiStandingRow {
   team?: { name?: string };
 }
 
+interface SerpApiGameEntry {
+  tournament?: string;
+  stage?: string;
+  stadium?: string;
+  tempat?: string;
+  status?: string;
+  date?: string;
+  time?: string;
+  live?: boolean;
+  teams?: SerpApiTeamEntry[];
+}
+
+interface SerpApiOrganicResult {
+  title?: string;
+  link?: string;
+  snippet?: string;
+}
+
 interface SerpApiSportsResponse {
   sports_results?: {
     game_spotlight?: {
@@ -404,11 +422,13 @@ interface SerpApiSportsResponse {
       live?: boolean;
       teams?: SerpApiTeamEntry[];
     };
+    games?: SerpApiGameEntry[];
     league?: {
       name?: string;
       standings?: SerpApiStandingRow[];
     };
   };
+  organic_results?: SerpApiOrganicResult[];
 }
 
 interface SerpApiLiga1Row {
@@ -432,10 +452,15 @@ interface SerpApiLiveSnapshot {
   liveMinute?: string;
   stadium?: string;
   liga1Rows?: SerpApiLiga1Row[];
+  organicHeadlines?: string[];
+  officialMatchUrl?: string;
 }
 
 let cachedSerpApiSnapshot: SerpApiLiveSnapshot | null = null;
+let lastForcedSerpApiMs = 0;
 const SERPAPI_LIVE_TTL_MS = 120_000; // 2 minutes during live window (protects 250/mo free tier)
+const SERPAPI_UNMATCHED_LIVE_TTL_MS = 45_000; // 45s retry when in live window without confirmed match status yet
+const SERPAPI_FORCED_COOLDOWN_MS = 20_000; // Min 20s between forced SerpApi calls
 const SERPAPI_IDLE_TTL_MS = 21_600_000; // 6 hours outside live window or after FT
 
 function normalizeClubName(name: string): string {
@@ -456,9 +481,157 @@ function teamMatchesFixtureName(serpTeamName: string, fixtureTeamName: string): 
   return wordsA.some((wa) => wordsB.some((wb) => wa === wb || wa.includes(wb) || wb.includes(wa)));
 }
 
+function serpGameMatchesHeroDate(gameDateRaw: string | undefined, heroMatch: MatchFixture): boolean {
+  if (!gameDateRaw) return false;
+  const trimmed = gameDateRaw.trim();
+  const parsedHero = parseIndonesianFixtureDate(heroMatch.date, heroMatch.time);
+  if (!parsedHero) return false;
+  const heroWib = new Date(parsedHero.getTime() + 7 * 3600 * 1000);
+  const heroDay = heroWib.getUTCDate();
+  const heroMonth = heroWib.getUTCMonth() + 1;
+  const heroYearShort = heroWib.getUTCFullYear() % 100;
+  const numericMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (numericMatch) {
+    const d = Number(numericMatch[1]);
+    const m = Number(numericMatch[2]);
+    const y = Number(numericMatch[3]) % 100;
+    return d === heroDay && m === heroMonth && y === heroYearShort;
+  }
+  return trimmed.toLowerCase().includes('hari ini') || trimmed.toLowerCase().includes('live') || trimmed.toLowerCase().includes('today');
+}
+
+interface OfficialMatchPageLiveInfo {
+  status: MatchFixture['status'];
+  homeScore?: number;
+  awayScore?: number;
+  liveMinute?: string;
+  matched: boolean;
+}
+
+async function fetchOfficialMatchPageLiveData(
+  organicResults: SerpApiOrganicResult[],
+  heroMatch: MatchFixture,
+  diffMinutes: number
+): Promise<OfficialMatchPageLiveInfo | null> {
+  const candidateLinks = organicResults
+    .map((r) => r.link || '')
+    .filter((link) =>
+      /aseanutdfc\.com\/.*\/match\/.*\/details|the-afc\.com\/.*match|ileague\.id\/.*match/i.test(link)
+    )
+    .slice(0, 2);
+
+  for (const url of candidateLinks) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(url, {
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerCollector/4.2; +https://persib-tracker.pro)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+      clearTimeout(timeout);
+      if (!res.ok) continue;
+      const html = await res.text();
+
+      const ldMatches = Array.from(
+        html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)
+      );
+      for (const m of ldMatches) {
+        const rawJson = m[1]?.trim();
+        if (!rawJson || !rawJson.includes('SportsEvent')) continue;
+        try {
+          const parsedUnknown: unknown = JSON.parse(rawJson);
+          const nodes: Array<Record<string, unknown>> = [];
+          if (parsedUnknown && typeof parsedUnknown === 'object') {
+            const rootObj = parsedUnknown as Record<string, unknown>;
+            if (Array.isArray(rootObj['@graph'])) {
+              for (const g of rootObj['@graph']) {
+                if (g && typeof g === 'object') nodes.push(g as Record<string, unknown>);
+              }
+            } else {
+              nodes.push(rootObj);
+            }
+          }
+
+          for (const node of nodes) {
+            if (node['@type'] !== 'SportsEvent') continue;
+            const props = node['additionalProperty'];
+            if (!Array.isArray(props)) continue;
+
+            const propMap = new Map<string, string>();
+            for (const item of props) {
+              if (item && typeof item === 'object') {
+                const p = item as Record<string, unknown>;
+                const key = typeof p.name === 'string' ? p.name : '';
+                const val = p.value !== undefined && p.value !== null ? String(p.value) : '';
+                if (key) propMap.set(key, val);
+              }
+            }
+
+            const matchStatusRaw = (propMap.get('matchStatus') || '').trim();
+            const rawHomeScore = Number(propMap.get('homeScore'));
+            const rawAwayScore = Number(propMap.get('awayScore'));
+            const hasScores = !Number.isNaN(rawHomeScore) && !Number.isNaN(rawAwayScore);
+
+            if (!matchStatusRaw && !hasScores) continue;
+
+            // Verify home/away alignment against node.name ("Team A vs Team B") if present
+            let mappedHome = hasScores ? rawHomeScore : undefined;
+            let mappedAway = hasScores ? rawAwayScore : undefined;
+            const eventName = typeof node.name === 'string' ? node.name : '';
+            const vsParts = eventName.split(/\s+vs\.?\s+/i);
+            if (vsParts.length >= 2 && typeof mappedHome === 'number' && typeof mappedAway === 'number') {
+              const ldHome = vsParts[0];
+              const ldAway = vsParts[1];
+              if (
+                teamMatchesFixtureName(ldHome, heroMatch.awayTeam) &&
+                teamMatchesFixtureName(ldAway, heroMatch.homeTeam)
+              ) {
+                const tmp = mappedHome;
+                mappedHome = mappedAway;
+                mappedAway = tmp;
+              }
+            }
+
+            if (/^(playing|live|inprogress|in_play|halftime|ht|firsthalf|secondhalf)$/i.test(matchStatusRaw)) {
+              return {
+                matched: true,
+                status: 'LIVE',
+                homeScore: mappedHome ?? 0,
+                awayScore: mappedAway ?? 0,
+                liveMinute: /^(halftime|ht)$/i.test(matchStatusRaw) ? 'HT (Jeda)' : 'LIVE',
+              };
+            }
+
+            if (/^(played|fulltime|ft|finished|final|ended)$/i.test(matchStatusRaw) || (hasScores && diffMinutes >= 95)) {
+              return {
+                matched: true,
+                status: 'FINISHED',
+                homeScore: mappedHome ?? 0,
+                awayScore: mappedAway ?? 0,
+                liveMinute: 'Full Time (FT)',
+              };
+            }
+          }
+        } catch {
+          // Malformed JSON-LD block; continue inspecting remaining blocks
+        }
+      }
+    } catch {
+      // Network timeout or blocked fetch; try next link
+    }
+  }
+
+  return null;
+}
+
 export async function fetchSerpApiLiveSports(
   heroMatch: MatchFixture,
-  nowDate: Date
+  nowDate: Date,
+  forceRefresh = false
 ): Promise<SerpApiLiveSnapshot | null> {
   const serpApiKey = process.env.SERPAPI_KEY;
   if (
@@ -483,22 +656,33 @@ export async function fetchSerpApiLiveSports(
     return null;
   }
 
+  const nowMs = Date.now();
   if (cachedSerpApiSnapshot && cachedSerpApiSnapshot.matchId === heroMatch.id) {
     const ttl =
       cachedSerpApiSnapshot.status === 'FINISHED'
         ? SERPAPI_IDLE_TTL_MS
+        : !cachedSerpApiSnapshot.matchedSpotlight && diffMinutes >= 0
+        ? SERPAPI_UNMATCHED_LIVE_TTL_MS
         : SERPAPI_LIVE_TTL_MS;
-    if (Date.now() - cachedSerpApiSnapshot.timestamp < ttl) {
+    const withinCooldown = forceRefresh && nowMs - lastForcedSerpApiMs < SERPAPI_FORCED_COOLDOWN_MS;
+    const withinNormalTtl = !forceRefresh && nowMs - cachedSerpApiSnapshot.timestamp < ttl;
+    if (withinNormalTtl || withinCooldown) {
       return cachedSerpApiSnapshot;
     }
   }
 
+  if (forceRefresh) {
+    lastForcedSerpApiMs = nowMs;
+  }
+
+  const cleanHome = heroMatch.homeTeam.replace(/\s*\([^)]*\)/g, '').trim();
+  const cleanAway = heroMatch.awayTeam.replace(/\s*\([^)]*\)/g, '').trim();
   const query =
-    heroMatch.tournamentKey === 'acl2'
-      ? 'acl two persib'
-      : heroMatch.tournamentKey === 'shopee_cup'
-      ? 'shopee cup persib'
-      : 'liga 1 persib';
+    heroMatch.tournamentKey === 'shopee_cup'
+      ? `${cleanHome} vs ${cleanAway}`
+      : heroMatch.tournamentKey === 'acl2'
+      ? `${cleanHome} vs ${cleanAway} acl two`
+      : `${cleanHome} vs ${cleanAway} liga 1`;
 
   try {
     const controller = new AbortController();
@@ -515,13 +699,27 @@ export async function fetchSerpApiLiveSports(
     if (!res.ok) return cachedSerpApiSnapshot;
     const json = (await res.json()) as SerpApiSportsResponse;
     const sports = json?.sports_results;
-    if (!sports) return cachedSerpApiSnapshot;
+    const organicList = Array.isArray(json?.organic_results) ? json.organic_results : [];
+
+    const organicHeadlines: string[] = [];
+    for (const org of organicList) {
+      const title = org.title?.trim() || '';
+      const snippet = org.snippet?.trim() || '';
+      const combined = [title, snippet].filter(Boolean).join(' — ');
+      if (!combined) continue;
+      if (
+        combined.toLowerCase().includes('persib') &&
+        (teamMatchesFixtureName(combined, cleanHome) || teamMatchesFixtureName(combined, cleanAway))
+      ) {
+        organicHeadlines.push(combined);
+      }
+    }
 
     const liga1Rows: SerpApiLiga1Row[] = [];
-    const leagueNameLower = (sports.league?.name || '').toLowerCase();
+    const leagueNameLower = (sports?.league?.name || '').toLowerCase();
     if (
       (leagueNameLower.includes('liga 1') || leagueNameLower.includes('super league')) &&
-      Array.isArray(sports.league?.standings)
+      Array.isArray(sports?.league?.standings)
     ) {
       for (const row of sports.league.standings) {
         const teamName = row.team?.name?.trim();
@@ -552,15 +750,30 @@ export async function fetchSerpApiLiveSports(
       }
     }
 
-    const spotlight = sports.game_spotlight;
-    const teams = Array.isArray(spotlight?.teams) ? spotlight.teams : [];
-    const matchedHome = teams.find((t) =>
+    const spotlight = sports?.game_spotlight;
+    const gamesList = Array.isArray(sports?.games) ? sports.games : [];
+    const matchingCurrentGame = gamesList.find((g) => {
+      const gTeams = Array.isArray(g.teams) ? g.teams : [];
+      const hasH = gTeams.some((t) => (t.name ? teamMatchesFixtureName(t.name, heroMatch.homeTeam) : false));
+      const hasA = gTeams.some((t) => (t.name ? teamMatchesFixtureName(t.name, heroMatch.awayTeam) : false));
+      if (!hasH || !hasA) return false;
+      return g.live === true || serpGameMatchesHeroDate(g.date, heroMatch);
+    });
+
+    const teamsSource = Array.isArray(spotlight?.teams)
+      ? spotlight.teams
+      : matchingCurrentGame?.teams || [];
+    const statusSourceObj = spotlight?.teams
+      ? spotlight
+      : matchingCurrentGame;
+
+    const matchedHome = teamsSource.find((t) =>
       t.name ? teamMatchesFixtureName(t.name, heroMatch.homeTeam) : false
     );
-    const matchedAway = teams.find((t) =>
+    const matchedAway = teamsSource.find((t) =>
       t.name ? teamMatchesFixtureName(t.name, heroMatch.awayTeam) : false
     );
-    const matchedSpotlight = Boolean(matchedHome && matchedAway);
+    let matchedSpotlight = Boolean(matchedHome && matchedAway);
 
     const parseScoreVal = (val: string | number | undefined): number | undefined => {
       if (val === undefined || val === null) return undefined;
@@ -570,15 +783,20 @@ export async function fetchSerpApiLiveSports(
       return Number.isNaN(num) ? undefined : num;
     };
 
-    const homeScore = matchedHome ? parseScoreVal(matchedHome.score) : undefined;
-    const awayScore = matchedAway ? parseScoreVal(matchedAway.score) : undefined;
+    let homeScore = matchedHome ? parseScoreVal(matchedHome.score) : undefined;
+    let awayScore = matchedAway ? parseScoreVal(matchedAway.score) : undefined;
     const hasScores = typeof homeScore === 'number' && typeof awayScore === 'number';
 
-    const statusRaw = [spotlight?.status, spotlight?.time, spotlight?.date, spotlight?.stage]
+    const statusRaw = [
+      statusSourceObj?.status,
+      statusSourceObj?.time,
+      statusSourceObj?.date,
+      statusSourceObj?.stage,
+    ]
       .filter(Boolean)
       .join(' ');
     const isLiveSignal =
-      spotlight?.live === true ||
+      statusSourceObj?.live === true ||
       /\b(live|sedang berlangsung|babak\s*[12]|ht|half\s*time|jeda)\b/i.test(statusRaw) ||
       /\b\d{1,2}(?:\+\d{1,2})?'/.test(statusRaw);
     const isFinishedSignal =
@@ -605,6 +823,25 @@ export async function fetchSerpApiLiveSports(
       } else {
         status = 'SCHEDULED';
       }
+    } else {
+      // Fallback: Parse Official Match Center discovered in SerpApi organic_results (e.g. aseanutdfc.com JSON-LD)
+      const officialLive = await fetchOfficialMatchPageLiveData(organicList, heroMatch, diffMinutes);
+      if (officialLive?.matched) {
+        matchedSpotlight = true;
+        status = officialLive.status;
+        homeScore = officialLive.homeScore;
+        awayScore = officialLive.awayScore;
+        liveMinute = officialLive.liveMinute;
+
+        // Enrich exact minute token if present in SerpApi organic snippets (without guessing!)
+        if (status === 'LIVE' && liveMinute === 'LIVE') {
+          const combinedOrganicText = organicHeadlines.join(' ');
+          const minuteToken = combinedOrganicText.match(/\b(\d{1,2}(?:\+\d{1,2})?')/);
+          if (minuteToken) {
+            liveMinute = minuteToken[1];
+          }
+        }
+      }
     }
 
     const snapshot: SerpApiLiveSnapshot = {
@@ -615,8 +852,9 @@ export async function fetchSerpApiLiveSports(
       homeScore,
       awayScore,
       liveMinute,
-      stadium: spotlight?.stadium,
+      stadium: spotlight?.stadium || matchingCurrentGame?.stadium || matchingCurrentGame?.tempat,
       liga1Rows: liga1Rows.length > 0 ? liga1Rows : undefined,
+      organicHeadlines: organicHeadlines.length > 0 ? organicHeadlines : undefined,
     };
 
     cachedSerpApiSnapshot = snapshot;
@@ -2436,22 +2674,25 @@ export function verifyAndHealAllFixtures(
       return fixture;
     }
 
-    // 7. Deteksi Konfirmasi Laga Sedang Berlangsung (Strictly require active in-match evidence, NEVER pre-match preview phrases)
+    // 7. Deteksi Konfirmasi Laga Sedang Berlangsung (Require active in-match evidence, NEVER pure pre-match previews)
     const liveHeadline = relevantHeadlines.find((hl) => {
       const lower = hl.toLowerCase();
-      const isPreviewArticle =
-        /\b(prediksi|jadwal|link live|siaran langsung|line up jelang|bakal|akan bentrok)\b/i.test(lower);
-      if (isPreviewArticle) return false;
-      return (
+      const isPurePreMatch =
+        /\b(prediksi|jadwal|line up jelang|bakal|akan bentrok|jam tayang|cara nonton)\b/i.test(lower);
+      if (isPurePreMatch) return false;
+      const hasActiveLiveEvidence =
         lower.includes('sedang berlangsung') ||
         lower.includes('babak pertama') ||
         lower.includes('babak kedua') ||
         lower.includes('turun minum') ||
         /menit\s*(?:ke-)?\s*\d{1,3}/.test(lower) ||
         /\b\d{1,3}'/.test(lower) ||
-        /(?:live score|skor sementara)[^.!]{0,28}\d\s*[-–:]\s*\d/i.test(lower) ||
-        (/\bht\b/.test(lower) && /\d\s*[-–:]\s*\d/.test(lower))
-      );
+        /(?:live score|live skor|skor sementara)[^.!]{0,28}\d\s*[-–:]\s*\d/i.test(lower) ||
+        (/\bht\b/.test(lower) && /\d\s*[-–:]\s*\d/.test(lower));
+      if (!hasActiveLiveEvidence) return false;
+      // Reject generic pre-match streaming promos lacking active kick-off confirmation before kick-off
+      if (diffMinutes < 0 && /\b(link live|siaran langsung)\b/i.test(lower)) return false;
+      return true;
     });
 
     if (liveHeadline && diffMinutes >= -5 && diffMinutes <= 165) {
@@ -3196,14 +3437,14 @@ export async function supplyLiveClubData(options?: {
     return inFlightSupplyPromise;
   }
 
-  inFlightSupplyPromise = executeSupplyLiveClubDataPipeline().finally(() => {
+  inFlightSupplyPromise = executeSupplyLiveClubDataPipeline(forceRefresh).finally(() => {
     inFlightSupplyPromise = null;
   });
 
   return inFlightSupplyPromise;
 }
 
-async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
+async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<GroqSuppliedData> {
   const apiKey = process.env.GROQ_API_KEY;
   const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   const startTime = Date.now();
@@ -3235,13 +3476,15 @@ async function executeSupplyLiveClubDataPipeline(): Promise<GroqSuppliedData> {
     groundTruthContext,
     multiFeeds,
   ] = await Promise.all([
-    fetchSerpApiLiveSports(initialHero, now),
+    fetchSerpApiLiveSports(initialHero, now, forceRefresh),
     fetchOfficialILeagueStandings(),
     fetchOfficialILeagueMatchSummary(initialHero, now),
     fetchGoogleSearchAndReportContext(initialHero, VERIFIED_FIXTURES_2026_2027),
     fetchMultiCompetitionLiveFeeds(nowWib),
   ]);
-  const liveGoogleHeadlines = groundTruthContext.headlines;
+  const liveGoogleHeadlines = Array.from(
+    new Set([...(serpApiSnapshot?.organicHeadlines || []), ...groundTruthContext.headlines])
+  );
   const richReportParagraphs = groundTruthContext.reportParagraphs;
 
   // 3. Evaluasi & Perbaikan Mandiri Seluruh Fixtures + Muat Persistent Store
@@ -3544,7 +3787,10 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               isFixtureInFuture(targetFix.date, targetFix.time, now);
 
             if (!hasRichStaticDatabase) {
-              if (isHeroStrictFuture || parsedStatus === 'SCHEDULED') {
+              if (
+                isHeroStrictFuture ||
+                (parsedStatus === 'SCHEDULED' && targetFix.status === 'SCHEDULED')
+              ) {
                 targetFix.status = 'SCHEDULED';
                 targetFix.homeScore = undefined;
                 targetFix.awayScore = undefined;
