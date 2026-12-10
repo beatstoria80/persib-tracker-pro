@@ -28,7 +28,7 @@ function detectCategory(message: string, isPersibTopic: boolean): ChatCategory {
   if (lower.includes('klasemen') || lower.includes('posisi') || lower.includes('peringkat') || lower.includes('poin') || lower.includes('standings')) {
     return 'standing';
   }
-  if (lower.includes('taktik') || lower.includes('formasi') || lower.includes('hodak') || lower.includes('strategi') || lower.includes('pressing')) {
+  if (lower.includes('taktik') || lower.includes('formasi') || lower.includes('tolic') || lower.includes('tolić') || lower.includes('pelatih') || lower.includes('strategi') || lower.includes('pressing')) {
     return 'tactical';
   }
   if (lower.includes('pemain') || lower.includes('skuad') || lower.includes('kiper') || lower.includes('transfer') || lower.includes('cedera')) {
@@ -97,7 +97,7 @@ function generateActionableTips(category: ChatCategory, isPersibTopic: boolean):
       ];
     case 'tactical':
       return [
-        'Analisis formasi 4-2-3-1 Bojan Hodak',
+        'Analisis formasi 4-2-3-1 Igor Tolić',
         'Peran transisi cepat sayap Menalo & Peralta',
         'Statistik duel lini tengah dan umpan kunci',
       ];
@@ -168,10 +168,11 @@ export async function POST(req: NextRequest) {
     // Inject internal PERSIB reference ONLY when the user asks about PERSIB
     const persibReferenceContext = isPersibTopic
       ? `\nREFERENSI KONTEKS KLUB PERSIB BANDUNG (2026/2027):\n` +
-        `- ACL Two Matchday 5 & 6: PERSIB 3 - 1 FC Seoul (MD5), The Cong-Viettel 0 - 1 PERSIB (MD6, gol Uilliam Barros 30' | Juara Grup E, 18 poin).\n` +
-        `- Jadwal Terdekat: Persebaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Super League P12), Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup MD3), PERSIB vs PSS Sleman (Senin, 14 Des 2026, 19:30 WIB • Super League P13).\n` +
+        `- Pelatih Kepala (Head Coach Resmi): Igor Tolić (Kroasia, resmi menjabat Pelatih Kepala PERSIB Bandung sejak Mei 2026).\n` +
+        `- ACL Two Matchday 5 & 6: PERSIB 3 - 1 FC Seoul (MD5), The Cong-Viettel 0 - 1 PERSIB (MD6, gol Uilliam Barros 30' | Juara Grup E, 18 poin) — Lolos ke Babak 16 Besar ACL Two.\n` +
+        `- Agenda Terkini Shopee Cup MD3 & Super League: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup MD3), PERSIB vs PSS Sleman (Senin, 14 Des 2026, 19:30 WIB • Super League P13).\n` +
         `- Status Disiplin Skuad: Mariano Peralta (#10) menjalani skorsing 3 laga Super League dari Komdis PSSI + denda Rp 10 Juta (absen vs Persita P11, vs Persebaya P12, dan vs PSS Sleman P13; sah bermain kembali di Pekan 14 vs Arema FC serta sah di ACL Two & Shopee Cup).\n` +
-        `- Statistik Musim 2026/2027: Balša Sekulić (10G/3A), Mariano Peralta (9G/5A), Luka Menalo (8G/4A), Thom Haye (1G/10A), Beckham Putra (3G/5A), Ragnar Oratmangoen (0G/5A), Marc Klok (1G/4A).\n`
+        `- Pilar Inti & Statistik Musim 2026/2027: Balša Sekulić #99 (10G/3A), Mariano Peralta #10 (9G/5A), Luka Menalo #9 (8G/4A), Thom Haye #33 (1G/10A), Luciano Guaycochea #8 (3G/5A), Beckham Putra #7 (3G/5A), Ragnar Oratmangoen #77 (0G/5A), Marc Klok #23 (1G/4A).\n`
       : '';
 
     // 2. GENERAL LLM INTELLIGENCE + GLOBAL FOOTBALL NEWS SYSTEM PROMPT

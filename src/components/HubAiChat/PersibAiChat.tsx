@@ -63,7 +63,7 @@ const QUICK_PROMPTS = [
   { label: 'Jadwal Pekan 11 vs Persita', icon: Calendar, prompt: 'Kapan jadwal laga Pekan 11 Persita Tangerang vs PERSIB Bandung di Indomilk Arena?' },
   { label: 'Klasemen Super League (#4)', icon: Shield, prompt: 'Di peringkat berapa Persib saat ini di klasemen Super League dan berapa poinnya?' },
   { label: 'Status ACL Two 16 Besar', icon: Zap, prompt: 'Bagaimana status kelolosan Persib Bandung ke Babak 16 Besar ACL Two?' },
-  { label: 'Taktik Bojan Hodak & Skuad', icon: HelpCircle, prompt: 'Bisa jelaskan taktik Bojan Hodak dan peran pilar seperti Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, dan Peralta?' },
+  { label: 'Taktik Igor Tolić & Skuad', icon: HelpCircle, prompt: 'Bisa jelaskan taktik Pelatih Kepala Igor Tolić dan peran pilar seperti Thom Haye, Sandy Walsh, Luciano Guaycochea, Luka Menalo, Balša Sekulić, dan Peralta?' },
 ];
 
 export function PersibAiChat() {
@@ -75,7 +75,7 @@ export function PersibAiChat() {
       id: 'init-1',
       role: 'assistant',
       content:
-        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• ⭐ Laga Terdekat (ACL Two MD6): The Cong-Viettel FC vs PERSIB (Rabu, 2 Des 2026, 17:00 WIB • RCTI / Vision+)\n• 📅 Super League Pekan 12: Persebaya Surabaya vs PERSIB (Minggu, 6 Des 2026, 15:30 WIB • Indosiar / Vidio)\n• 🌏 Shopee Cup MD3: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • RCTI / Vision+)\n• 📊 Klasemen: Super League (#4, 19 Poin), Juara Grup E ACL Two (15 Poin), & Puncak Grup B Shopee Cup (6 Poin)\n• 📋 Taktik & Skuad: Racikan Bojan Hodak, Thom Haye, Sandy Walsh, Luka Menalo, Balša Sekulić, Ragnar, Beckham Putra, dan Peralta.\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan langsung!',
+        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• 🌏 Shopee Cup MD3: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • RCTI / Vision+)\n• 📅 BRI Super League, ACL Two 16 Besar, & Shopee Cup ASEAN\n• 📊 Klasemen Real-Time: BRI Super League (I-League), Grup E ACL Two (16 Poin), & Grup B Shopee Cup (6 Poin)\n• 📋 Taktik & Skuad: Racikan Pelatih Kepala Igor Tolić, Thom Haye, Sandy Walsh, Luciano Guaycochea, Luka Menalo, Balša Sekulić, Ragnar, Beckham Putra, dan Peralta.\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan langsung!',
       timestamp: 'Baru saja',
     },
   ]);

@@ -520,7 +520,7 @@ export default function PlayerVideoProfilePage() {
               {/* Row 5: Tactical Brief Box with Vibrant Contrast */}
               <div className="text-xs text-slate-100 leading-relaxed bg-gradient-to-r from-blue-950/70 via-slate-900/70 to-blue-950/70 backdrop-blur-md p-3.5 rounded-2xl border border-cyan-500/35 shadow-sm space-y-1">
                 <span className="text-cyan-300 font-black block text-[11px] uppercase font-mono tracking-wider">
-                  ⚡ Peran Taktikal Bojan Hodak:
+                  ⚡ Peran Taktikal Igor Tolić:
                 </span>
                 <p className="font-medium text-slate-100 text-[11.5px] leading-relaxed">
                   {activePlayer.fitness.notes || 'Pemain kunci dalam skema multi-kompetisi PERSIB Bandung 2026/2027.'}

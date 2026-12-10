@@ -5,7 +5,7 @@
  * - Standar Faktual Super League 2026/2027 (PSSI / I-League)
  * - Shopee Cup 2026/2027 (ASEAN Club Championship - Grup B)
  * - AFC Champions League Two (ACL Two 2026/2027 - Babak 16 Besar Asia)
- * - Taktik Multi-Kompetisi Bojan Hodak & Igor Tolic
+ * - Taktik Multi-Kompetisi Pelatih Kepala Igor Tolić
  * - Data Finansial, FFP & Tata Kelola PT Persib Bandung Bermartabat (PT PBB)
  */
 
@@ -104,11 +104,11 @@ export const PERSIB_QUICK_PROMPTS: QuickPrompt[] = [
     question: 'Bagaimana rekor pertandingan dan status Persib Bandung di AFC Champions League Two (ACL Two)?',
   },
   {
-    id: 'p-taktik-hodak',
-    label: 'Racikan Taktik Bojan Hodak',
+    id: 'p-taktik-igor-tolic',
+    label: 'Racikan Taktik Igor Tolić',
     category: 'tactical',
     icon: '📋',
-    question: 'Bagaimana formasi dan strategi taktikal Bojan Hodak menghadapi jadwal padat 3 kompetisi sekaligus?',
+    question: 'Bagaimana formasi dan strategi taktikal Pelatih Kepala Igor Tolić menghadapi jadwal padat 3 kompetisi sekaligus?',
   },
   {
     id: 'p-haye-walsh',
@@ -192,8 +192,8 @@ Kesiapan Tim & Mentalitas Skuad:
 2. Status Pemain & Disiplin (Penting):
 - Mariano Peralta: 100% sah dan bugar bermain sejak menit awal sebagai starter di kompetisi Asia (ACL Two & Shopee Cup). Sanksi kartu merah langsung plus putusan tambahan Komdis PSSI berlaku 3 laga beruntun di kompetisi domestik (Super League Pekan 11 vs Persita, Pekan 12 vs Persebaya, dan Pekan 13 vs PSS Sleman), sebelum kembali tampil di Pekan 14 vs Arema FC.
 - Pilar Inti Siap Tempur: Thom Haye (jenderal lapangan tengah), Sandy Walsh (palang pintu tangguh), Balša Sekulić, Luka Menalo, Patricio Matricardi, dan kiper Teja Paku Alam dalam kondisi fisik 100% prima.
-3. Strategi & Skema Taktik Bojan Hodak:
-Pelatih Bojan Hodak menurunkan formasi 4-2-3-1 dengan penguasaan lini tengah agresif melalui duet Thom Haye dan Marc Klok, transisi kilat counter-attack, serta eksploitasi koridor sayap oleh Mariano Peralta dan Luka Menalo untuk memanjakan Balša Sekulić di kotak penalti lawan.
+3. Strategi & Skema Taktik Igor Tolić:
+Pelatih Kepala Igor Tolić menurunkan formasi 4-2-3-1 dengan penguasaan lini tengah agresif melalui duet Thom Haye dan Marc Klok, didukung kreativitas Luciano Guaycochea, transisi kilat counter-attack, serta eksploitasi koridor sayap oleh Mariano Peralta dan Luka Menalo untuk memanjakan Balša Sekulić di kotak penalti lawan.
 
 Target Utama:
 PERSIB bertekad mengunci kemenangan ke-5 berturut-turut untuk menyapu bersih rekor 100% sempurna 15 poin di Grup E dan menegaskan status Juara Grup di hadapan gemuruh puluhan ribu Bobotoh di Stadion GBLA!`;
@@ -416,7 +416,7 @@ Koleksi 19 poin menempatkan PERSIB di posisi 4 klasemen sementara Super League 2
 • Stadion: ${upcomingScheduled.venue}
 • Status: SCHEDULED (Laga Mendatang)
 
-🎯 Misi Taktikal Bojan Hodak:
+🎯 Misi Taktikal Igor Tolić:
 1. Lanjutkan Tren Kemenangan: Mengamankan 3 poin tandang demi terus menekan Persija (22 poin), Dewa United (20 poin), dan Bali United (19 poin).
 2. Kesiapan Skuad: Balša Sekulić, Luka Menalo, Beckham Putra, Thom Haye, Sandy Walsh, dan Teja Paku Alam siap tempur (Mariano Peralta absen 3 laga Super League akibat sanksi kartu merah + Komdis PSSI di Pekan 11, 12, & 13).
 3. Fokus Lanjutan: Usai Pekan 11, Maung Bandung akan melakoni Super Big Match Pekan 12 kontra Persebaya (6 Des 2026) dan lawatan Shopee Cup ke markas Lion City Sailors (10 Des 2026).`;
@@ -571,7 +571,7 @@ Maung Bandung mencetak sejarah baru sebagai klub Indonesia dengan performa palin
         actionableTips: [
           'Undian babak 16 besar ACL Two dijadwalkan setelah seluruh fase grup zona Asia Timur tuntas.',
           'Format babak 16 besar menerapkan sistem kandang-tandang (home & away aggregate).',
-          'Kedalaman skuad binaan Bojan Hodak terbukti mampu mengimbangi intensitas permainan klub Australia dan Korea.'
+          'Kedalaman skuad binaan Igor Tolić terbukti mampu mengimbangi intensitas permainan klub Australia dan Korea.'
         ],
         metricsContext: {
           ...defaultMetrics,
@@ -581,18 +581,20 @@ Maung Bandung mencetak sejarah baru sebagai klub Indonesia dengan performa palin
     }
 
     // =========================================================================
-    // KATEGORI 5: STRATEGI & TAKTIK RACIKAN BOJAN HODAK & IGOR TOLIC
+    // KATEGORI 5: STRATEGI & TAKTIK RACIKAN PELATIH KEPALA IGOR TOLIĆ
     // =========================================================================
     if (
       q.includes('taktik') ||
       q.includes('strategi') ||
-      q.includes('bojan') ||
-      q.includes('hodak') ||
+      q.includes('pelatih') ||
+      q.includes('coach') ||
+      q.includes('tolic') ||
+      q.includes('tolić') ||
       q.includes('formasi') ||
       q.includes('skema') ||
-      q.includes('igor tolic')
+      q.includes('igor')
     ) {
-      const text = `Analisis Taktikal Mendalam: **Filosofi Bojan Hodak & Igor Tolic di Musim 2026/2027**:
+      const text = `Analisis Taktikal Mendalam: **Filosofi Pelatih Kepala Igor Tolić di Musim 2026/2027**:
 
 📋 Formasi Utama: **4-3-3 Hybrid / 4-2-3-1 Asimetris**
 
@@ -615,7 +617,7 @@ Maung Bandung mencetak sejarah baru sebagai klub Indonesia dengan performa palin
         timestamp: timeStr,
         category: 'tactical',
         actionableTips: [
-          'Rotasi skuad berkala diterapkan Bojan Hodak untuk menjaga VO2 Max pemain di tengah jadwal 3 hari sekali.',
+          'Rotasi skuad berkala diterapkan Igor Tolić untuk menjaga VO2 Max pemain di tengah jadwal 3 hari sekali.',
           'Pemanfaatan set-piece Thom Haye menjadi senjata mematikan saat menghadapi lawan dengan compact low block.',
           'Simulasi taktik interaktif dapat dieksplorasi di Hub Roster & Match Center aplikasi.'
         ],
@@ -798,7 +800,7 @@ Saya adalah **Persib Tactical Intelligence Assistant**, asisten AI resmi yang si
 * ⚔️ **Laga Mendatang**: Pekan 11 tandang kontra **Persita Tangerang** (Minggu, 29 November 2026 pukul 19:00 WIB di Indomilk Arena).
 * 🌏 **Kompetisi Asia**: PERSIB memuncaki Grup B Shopee Cup (6 Poin, Gol 9-1) dan mengunci tiket 16 Besar ACL Two dengan rekor 100% menang!
 
-Tanyakan apa saja seputar taktik Bojan Hodak, kondisi pemain, atau jadwal berikutnya!`;
+Tanyakan apa saja seputar taktik Igor Tolić, kondisi pemain, atau jadwal berikutnya!`;
 
       return {
         id: 'msg-' + Date.now(),
@@ -920,7 +922,7 @@ Berikut panduan terpadu seputar seluruh agenda dan performa resmi **PERSIB Bandu
 4. **Shopee Cup (Grup B)**: Kokoh di **Puncak Klasemen** (6 Poin, Selisih Gol +8). Laga berikutnya vs Lion City Sailors (10 Des 2026).
 5. **ACL Two (Asia)**: Resmi menyegel status **Juara Grup E** dengan rekor kemenangan 100% (12 Poin) menuju Babak 16 Besar Asia.
 
-Silakan ajukan pertanyaan spesifik seputar taktik Bojan Hodak, kondisi pemain, atau jadwal laga mendatang!`;
+Silakan ajukan pertanyaan spesifik seputar taktik Igor Tolić, kondisi pemain, atau jadwal laga mendatang!`;
 
     return {
       id: 'msg-' + Date.now(),

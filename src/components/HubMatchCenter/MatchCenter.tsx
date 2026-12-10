@@ -57,7 +57,7 @@ import {
 const DEFAULT_PERSIB_PITCH_LINEUP: TacticalPlayerPos[] = [
   { id: 'p-gk', name: 'Teja Paku Alam', number: 14, x: 8, y: 50 },
   { id: 'p-rb', name: 'Sandy Walsh', number: 6, x: 20, y: 82 },
-  { id: 'p-cb1', name: 'Patricio Matricardi', number: 4, x: 16, y: 62 },
+  { id: 'p-cb1', name: 'Patricio Matricardi', number: 48, x: 16, y: 62 },
   { id: 'p-cb2', name: 'Gabriel Mutombo', number: 3, x: 16, y: 38 },
   { id: 'p-lb', name: 'Eliano Reijnders', number: 2, x: 20, y: 18 },
   { id: 'p-dm1', name: 'Thom Haye', number: 33, x: 30, y: 60 },
@@ -571,14 +571,15 @@ export function MatchCenter() {
     suspendedReplacementsMap,
     availabilityById,
   } = useMemo(() => {
-    const baseStarters = players.filter((p: Player) => p.squadRole === 'starting');
-    const baseSubs = players.filter((p: Player) => p.squadRole === 'substitute');
-    const baseReserves = players.filter(
+    const matchEligibleRoster = players.filter((p: Player) => p.category !== 'women');
+    const baseStarters = matchEligibleRoster.filter((p: Player) => p.squadRole === 'starting');
+    const baseSubs = matchEligibleRoster.filter((p: Player) => p.squadRole === 'substitute');
+    const baseReserves = matchEligibleRoster.filter(
       (p: Player) => p.squadRole !== 'starting' && p.squadRole !== 'substitute'
     );
 
     const avMap = new Map<string, PlayerFixtureAvailability>();
-    for (const p of players) {
+    for (const p of matchEligibleRoster) {
       avMap.set(p.id, getPlayerFixtureAvailability(p, currentFixture, fixtures));
     }
 

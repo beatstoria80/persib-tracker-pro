@@ -324,7 +324,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
                       {m.category === 'standing' && '📊 Klasemen Super League'}
                       {m.category === 'shopee' && '🌏 Shopee Cup Grup B'}
                       {m.category === 'acl' && '⭐ ACL Two 16 Besar Asia'}
-                      {m.category === 'tactical' && '📋 Taktik Bojan Hodak'}
+                      {m.category === 'tactical' && '📋 Taktik Igor Tolić'}
                       {m.category === 'squad' && '👑 Profil Skuad Bintang'}
                       {m.category === 'general' && '🔵 Intelijen Maung Bandung'}
                     </span>

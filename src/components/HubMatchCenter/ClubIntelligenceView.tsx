@@ -484,7 +484,7 @@ export function ClubIntelligenceView({
             <div className="flex items-center gap-2 mb-2">
               <Crosshair className="w-4 h-4 text-blue-600 dark:text-cyan-400" />
               <h3 className="text-xs font-black uppercase tracking-wider">
-                Catatan Intelijen Taktis Bojan Hodak
+                Catatan Intelijen Taktis Igor Tolić
               </h3>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed italic bg-slate-50 dark:bg-slate-900/50 p-3.5 rounded-2xl border border-slate-200/60 dark:border-slate-800">

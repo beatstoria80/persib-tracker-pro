@@ -1810,7 +1810,7 @@ function synthesizeRealNewsDetail(
 
   if (competition === 'ACL Two') {
     narrative +=
-      'Pelatih Bojan Hodak terus mematangkan kedisiplinan transisi bertahan-ke-menyerang serta efektivitas peluang demi menjaga konsistensi poin maksimal di pentas kontinental Asia.';
+      'Pelatih Igor Tolić terus mematangkan kedisiplinan transisi bertahan-ke-menyerang serta efektivitas peluang demi menjaga konsistensi poin maksimal di pentas kontinental Asia.';
   } else if (competition === 'Super League') {
     narrative +=
       'Fokus skuad Pangeran Biru kini tercurah penuh pada konsistensi performa pertandingan domestik guna mengamankan target poin krusial di papan atas persaingan juara liga.';
@@ -1847,7 +1847,7 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
       ],
       defaultTitle: 'PERSIB Kunci Puncak Klasemen Grup E ACL Two 2026/2027',
       defaultDetail:
-        'PERSIB Bandung mencatatkan performa gemilang di ajang AFC Champions League Two 2026/2027 Grup E. Taktik high-pressing Bojan Hodak serta kedisiplinan transisi bertahan-ke-menyerang menjadi kunci dominasi mutlak Pangeran Biru di kancah Asia.',
+        'PERSIB Bandung mencatatkan performa gemilang di ajang AFC Champions League Two 2026/2027 Grup E. Taktik high-pressing Igor Tolić serta kedisiplinan transisi bertahan-ke-menyerang menjadi kunci dominasi mutlak Pangeran Biru di kancah Asia.',
       stats: 'Grup E Asia • Rekor Sempurna 100% • Status Lolos Babak 16 Besar',
       tag: 'ACL Two 2026/27',
     },
@@ -1862,7 +1862,7 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
       ],
       defaultTitle: 'Lanjutan BRI Super League 2026/2027: Persaingan Papan Atas',
       defaultDetail:
-        'Armada Pangeran Biru fokus pada persaingan ketat klasemen papan atas BRI Super League 2026/2027. Skuad Bojan Hodak terus mempertahankan momentum positif demi mengamankan poin maksimal di tiap pekan kompetisi.',
+        'Armada Pangeran Biru fokus pada persaingan ketat klasemen papan atas BRI Super League 2026/2027. Skuad Igor Tolić terus mempertahankan momentum positif demi mengamankan poin maksimal di tiap pekan kompetisi.',
       stats: 'Peringkat 4 • 19 Poin • Pekan 11 vs Persita',
       tag: 'BRI Super League',
     },

@@ -250,7 +250,7 @@ export default function ChatDedicatedPage() {
                         {m.category === 'standing' && '📊 Klasemen'}
                         {m.category === 'shopee' && '🌏 Shopee Cup'}
                         {m.category === 'acl' && '⭐ ACL Two'}
-                        {m.category === 'tactical' && '📋 Taktik Hodak'}
+                        {m.category === 'tactical' && '📋 Taktik Igor Tolić'}
                         {m.category === 'squad' && '👑 Pilar Skuad'}
                         {m.category === 'general' && '🔵 Persib Intel'}
                       </span>

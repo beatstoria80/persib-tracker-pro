@@ -415,7 +415,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
         badge: '🏆 AFC Champions League Two',
         title: 'PERSIB Kunci Puncak Klasemen Grup E AFC Champions League Two',
         detail:
-          'PERSIB Bandung mencatatkan performa gemilang di ajang AFC Champions League Two 2026/2027 Grup E. Taktik disiplin Bojan Hodak serta efektivitas transisi bertahan-ke-menyerang menjadi kunci kekuatan Maung Bandung bersaing di kancah antarklub bergengsi Asia.',
+          'PERSIB Bandung mencatatkan performa gemilang di ajang AFC Champions League Two 2026/2027 Grup E. Taktik disiplin Igor Tolić serta efektivitas transisi bertahan-ke-menyerang menjadi kunci kekuatan Maung Bandung bersaing di kancah antarklub bergengsi Asia.',
         stats: 'Grup E Asia • Rekor Sempurna 100% • Status Lolos Babak 16 Besar',
         timestamp: 'Live Feed',
         tag: 'ACL Two',
@@ -439,7 +439,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
         badge: '🌏 Shopee Cup ASEAN',
         title: 'PERSIB Tampil Produktif di Shopee Cup ASEAN Club Championship',
         detail:
-          'Di panggung Shopee Cup ASEAN Club Championship 2026/2027, PERSIB Bandung memimpin persaingan Grup B dengan agresivitas lini serang dan pertahanan solid. Armada Bojan Hodak mempertahankan momentum positif menyongsong laga lanjutan antarklub Asia Tenggara.',
+          'Di panggung Shopee Cup ASEAN Club Championship 2026/2027, PERSIB Bandung memimpin persaingan Grup B dengan agresivitas lini serang dan pertahanan solid. Armada Igor Tolić mempertahankan momentum positif menyongsong laga lanjutan antarklub Asia Tenggara.',
         stats: 'Puncak Grup B • Selisih Gol Positif',
         timestamp: 'Live Feed',
         tag: 'Shopee Cup',
