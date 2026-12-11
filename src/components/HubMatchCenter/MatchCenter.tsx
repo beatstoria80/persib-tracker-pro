@@ -24,7 +24,6 @@ import {
   Shield,
   Play,
   Film,
-  Settings,
 } from 'lucide-react';
 import {
   MatchFixture,
@@ -1436,16 +1435,7 @@ export function MatchCenter() {
                         <span>Cuplikan Laga</span>
                       </button>
 
-                      {/* REFACTOR: Setting Sistem Konfigurasi Jendela Pop-up (tanpa navigasi ke page baru) */}
-                      <button
-                        type="button"
-                        onClick={() => setIsVideoPopupSettingsOpen(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition-all active:scale-95 cursor-pointer"
-                        title="Atur konfigurasi sistem jendela pop-up video"
-                      >
-                        <Settings className="w-3 h-3" />
-                        <span>Setting Pop-up</span>
-                      </button>
+                      {/* // REFACTOR: Hapus tombol Setting Pop-up agar kontrol video pop-up ringkas hanya tombol Cuplikan & Gol */}
                     </div>
                   </div>
                 </div>
@@ -2688,6 +2678,11 @@ export function MatchCenter() {
                       <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                         Statistik detail tembakan & penguasaan resmi belum dipublikasikan operator kompetisi pada sumber terbuka untuk laga ini.
                       </div>
+                    ) : currentFixture.status === 'LIVE' ? (
+                      <div className="py-6 text-center text-xs text-blue-600 dark:text-cyan-400 font-semibold">
+                        {/* // REFACTOR: Tampilkan status sinkronisasi aktif selama laga berlangsung sebelum data statistik final tersedia */}
+                        Statistik live sedang disinkronkan dari pusat data resmi pertandingan...
+                      </div>
                     ) : (
                       <div className="py-6 text-center text-xs text-slate-400">
                         Statistik pertandingan akan otomatis tercatat saat pertandingan berlangsung.
@@ -3589,9 +3584,15 @@ export function MatchCenter() {
                               <span className="truncate group-hover:text-blue-500 dark:group-hover:text-cyan-300 transition-colors">
                                 {team.name}
                               </span>
-                              {team.isPersib && (
+                              {/* // REFACTOR: Tampilkan badge Puncak/Juara Grup hanya bila PERSIB benar-benar menempati peringkat #1 */}
+                              {team.isPersib && index === 0 && (
                                 <span className="ml-1 text-[8.5px] uppercase px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono shrink-0">
                                   {activeTournament === 'shopee_cup' ? 'Puncak Grup' : 'Juara Grup'}
+                                </span>
+                              )}
+                              {team.isPersib && index > 0 && (
+                                <span className="ml-1 text-[8.5px] uppercase px-1.5 py-0.5 rounded-full bg-blue-600/90 text-white font-mono shrink-0">
+                                  Rank #{index + 1}
                                 </span>
                               )}
                             </div>

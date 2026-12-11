@@ -241,10 +241,13 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
       const cleanVideoUrl = (u?: string): string | undefined =>
         u && !u.includes('/results?search_query=') ? u : undefined;
       const incomingHasNewYt = Boolean(fix.youtubeHighlightId && !saved?.youtubeHighlightId);
+      // // REFACTOR: Perbarui snapshot cache bila payload terbaru membawa statistik resmi (statsSummary) yang belum tersimpan
+      const incomingHasNewStats = Boolean(cleanFixStats && !cleanSavedStats);
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
         !incomingHasNewYt &&
+        !incomingHasNewStats &&
         (fix.status !== 'FINISHED' ||
           (incomingSum === 0 && savedSum > 0 && !hasIncomingDetailed) ||
           savedDetailedCount > incomingDetailedCount);
@@ -301,7 +304,7 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
         highlights: saved.highlights || fix.highlights,
         events: saved.events || fix.events,
         detailedEvents: saved.detailedEvents || fix.detailedEvents,
-        statsSummary: saved.statsSummary || fix.statsSummary,
+        statsSummary: cleanSavedStats || cleanFixStats,
         youtubeHighlightId: saved.youtubeHighlightId || fix.youtubeHighlightId,
         videoHighlightUrl: saved.videoHighlightUrl || fix.videoHighlightUrl,
       };

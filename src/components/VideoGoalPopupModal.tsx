@@ -11,7 +11,6 @@ import {
   Play,
   X,
   Film,
-  Settings,
   Copy,
   Check,
   RotateCcw,
@@ -156,20 +155,8 @@ export function VideoGoalPopupModal() {
             </h3>
           </div>
 
+          {/* // REFACTOR: Hapus tombol setting pop-up sesuai permintaan UI ringkas, sisakan tombol tutup modal */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsVideoPopupSettingsOpen((prev) => !prev)}
-              title="Konfigurasi Sistem Jendela Pop-up"
-              aria-label="Konfigurasi Jendela Pop-up"
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
-                isVideoPopupSettingsOpen
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-            </button>
             <button
               type="button"
               onClick={handleCloseAll}
