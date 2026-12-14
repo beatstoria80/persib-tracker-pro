@@ -660,7 +660,9 @@ export function MatchCenter() {
   }, [players, currentFixture, fixtures]);
   const persibStanding = liga1Standings.find((r) => r.isPersib || r.team.toLowerCase().includes('persib'));
   const persibAclTeam = aclStandings.find((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
-  const persibShopeeTeam = shopeeCupStandings.find((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
+  const persibShopeeIdx = shopeeCupStandings.findIndex((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
+  const persibShopeeTeam = persibShopeeIdx >= 0 ? shopeeCupStandings[persibShopeeIdx] : undefined;
+  const persibShopeeRank = persibShopeeIdx >= 0 ? persibShopeeIdx + 1 : 1;
 
   // REFACTOR: Opponent squad, tactical duels, and dual formation telemetry
   const isPersibHome = currentFixture.homeTeam.toUpperCase().includes('PERSIB');
@@ -751,7 +753,9 @@ export function MatchCenter() {
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             {activeTournament === 'shopee_cup'
-              ? 'Puncak Grup B'
+              ? persibShopeeRank === 1
+                ? 'Puncak Grup B'
+                : `Peringkat #${persibShopeeRank} Grup B`
               : activeTournament === 'acl2'
               ? 'Juara Grup E'
               : `Peringkat #${persibStanding?.rank || 6}`}
@@ -959,7 +963,7 @@ export function MatchCenter() {
           >
             {/* Top Half: Teams & Circular VS Badge */}
             <div
-              className={`p-6 pb-5 transition-colors ${
+              className={`p-4 sm:p-6 pb-4 sm:pb-5 transition-colors ${
                 isPro
                   ? 'bg-gradient-to-b from-[#181D2A] to-[#121620]'
                   : 'bg-gradient-to-b from-slate-50 to-white'
@@ -1031,23 +1035,24 @@ export function MatchCenter() {
 
                 return (
                   <>
-                    <div className="flex items-center justify-between gap-1">
+                    {/* // REFACTOR: Pastikan layout kartu skor mobile tetap simetris kiri=Tuan Rumah, kanan=Tim Tamu tanpa wrap berdesakan */}
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-3">
                       {/* Home Team */}
-                      <div className="flex flex-col items-center flex-1 text-center min-w-0 px-1">
+                      <div className="flex flex-col items-center text-center min-w-0">
                         <ClubBadge
                           name={currentFixture.homeTeam}
                           logoUrl={currentFixture.homeLogo}
                           isPersib={currentFixture.homeTeam.includes('PERSIB')}
                           isPro={isPro}
                         />
-                        <h4 className="font-black text-xs sm:text-sm mt-2.5 leading-snug break-words">
+                        <h4 className="font-black text-[11.5px] sm:text-sm mt-2 leading-tight break-words w-full">
                           {currentFixture.homeTeam}
                         </h4>
-                        <span className="text-[10px] text-slate-400 font-semibold mt-0.5">Tuan Rumah</span>
+                        <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-semibold mt-0.5">Tuan Rumah</span>
                       </div>
 
                       {/* Center: Live/Final Score or Circular VS Pill */}
-                      <div className="flex flex-col items-center px-2 shrink-0">
+                      <div className="flex flex-col items-center px-1 sm:px-2 shrink-0">
                         {isHeroLive ? (
                           <>
                             <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[8.5px] font-black uppercase tracking-wider mb-1.5 shadow-sm">
@@ -1055,7 +1060,7 @@ export function MatchCenter() {
                               <span>LIVE</span>
                             </div>
                             <div
-                              className={`px-3.5 sm:px-4 py-1.5 rounded-2xl flex items-center justify-center font-black text-2xl sm:text-3xl font-mono tabular-nums shadow-md border ${
+                              className={`px-3 sm:px-4 py-1.5 rounded-2xl flex items-center justify-center font-black text-xl sm:text-3xl font-mono tabular-nums shadow-md border whitespace-nowrap ${
                                 isPro
                                   ? 'bg-[#0E1118] border-red-500/40 text-white'
                                   : 'bg-white border-red-200 text-slate-950'
@@ -1075,7 +1080,7 @@ export function MatchCenter() {
                               <span>{isHeroFinished ? 'FULL TIME' : 'SKOR'}</span>
                             </div>
                             <div
-                              className={`px-3.5 sm:px-4 py-1.5 rounded-2xl flex items-center justify-center font-black text-2xl sm:text-3xl font-mono tabular-nums shadow-md border ${
+                              className={`px-3 sm:px-4 py-1.5 rounded-2xl flex items-center justify-center font-black text-xl sm:text-3xl font-mono tabular-nums shadow-md border whitespace-nowrap ${
                                 isPro
                                   ? 'bg-[#0E1118] border-slate-700 text-cyan-300'
                                   : 'bg-white border-slate-200 text-slate-950'
@@ -1108,17 +1113,17 @@ export function MatchCenter() {
                       </div>
 
                       {/* Away Team */}
-                      <div className="flex flex-col items-center flex-1 text-center min-w-0 px-1">
+                      <div className="flex flex-col items-center text-center min-w-0">
                         <ClubBadge
                           name={currentFixture.awayTeam}
                           logoUrl={currentFixture.awayLogo}
                           isPersib={currentFixture.awayTeam.includes('PERSIB')}
                           isPro={isPro}
                         />
-                        <h4 className="font-black text-xs sm:text-sm mt-2.5 leading-snug break-words">
+                        <h4 className="font-black text-[11.5px] sm:text-sm mt-2 leading-tight break-words w-full">
                           {currentFixture.awayTeam}
                         </h4>
-                        <span className="text-[10px] text-slate-400 font-semibold mt-0.5">Tim Tamu</span>
+                        <span className="text-[9.5px] sm:text-[10px] text-slate-400 font-semibold mt-0.5">Tim Tamu</span>
                       </div>
                     </div>
 
@@ -1127,11 +1132,11 @@ export function MatchCenter() {
                       <>
                         {hasDetailedGoalOrCard ? (
                           <div
-                            className={`mt-4 pt-3 border-t grid grid-cols-2 gap-3 text-[10.5px] ${
+                            className={`mt-4 pt-3 border-t grid grid-cols-2 gap-2 sm:gap-3 text-[10px] sm:text-[10.5px] ${
                               isPro ? 'border-slate-800/80 text-slate-300' : 'border-slate-200/80 text-slate-700'
                             }`}
                           >
-                            <div className="space-y-1 text-left">
+                            <div className="space-y-1 text-left min-w-0">
                               {homeEvents.map((ev, idx) => (
                                 <div key={idx} className="flex items-center gap-1.5 font-semibold leading-tight">
                                   <span>{ev.type === 'goal' ? '⚽' : '🟥'}</span>
@@ -2566,13 +2571,25 @@ export function MatchCenter() {
                     {/* Sofascore Dual-Bar Comparison */}
                     {currentFixture.statsSummary ? (
                       <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
-                        {/* Club Headers */}
+                        {/* // REFACTOR: Warna header & bar statistik mengikuti identitas PERSIB (biru/cyan) vs lawan (rose/slate) agar tidak terbalik saat laga tandang */}
                         <div className="flex items-center justify-between text-xs font-black pb-2 border-b border-slate-200 dark:border-slate-800">
-                          <span className="text-blue-600 dark:text-cyan-400 truncate max-w-[45%]">
+                          <span
+                            className={`truncate max-w-[45%] ${
+                              isPersibHome
+                                ? 'text-blue-600 dark:text-cyan-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
                             {currentFixture.homeTeam}
                           </span>
                           <span className="text-slate-400 text-[10px] font-mono">VS</span>
-                          <span className="text-slate-800 dark:text-slate-200 truncate max-w-[45%] text-right">
+                          <span
+                            className={`truncate max-w-[45%] text-right ${
+                              !isPersibHome
+                                ? 'text-blue-600 dark:text-cyan-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
                             {currentFixture.awayTeam}
                           </span>
                         </div>
@@ -2649,24 +2666,40 @@ export function MatchCenter() {
                           return (
                             <div key={i} className="space-y-1">
                               <div className="flex items-center justify-between text-[11px] font-bold">
-                                <span className="font-mono text-blue-600 dark:text-cyan-400">
+                                <span
+                                  className={`font-mono ${
+                                    isPersibHome
+                                      ? 'text-blue-600 dark:text-cyan-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
                                   {stat.home}
                                 </span>
                                 <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase">
                                   {stat.label}
                                 </span>
-                                <span className="font-mono text-slate-700 dark:text-slate-300">
+                                <span
+                                  className={`font-mono ${
+                                    !isPersibHome
+                                      ? 'text-blue-600 dark:text-cyan-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
                                   {stat.away}
                                 </span>
                               </div>
                               {/* Comparative Visual Bar */}
                               <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
                                 <div
-                                  className="h-full bg-blue-600 rounded-l-full transition-all duration-500"
+                                  className={`h-full rounded-l-full transition-all duration-500 ${
+                                    isPersibHome ? 'bg-blue-600' : 'bg-rose-500'
+                                  }`}
                                   style={{ width: `${pctHome}%` }}
                                 />
                                 <div
-                                  className="h-full bg-slate-400 dark:bg-slate-600 rounded-r-full transition-all duration-500"
+                                  className={`h-full rounded-r-full transition-all duration-500 ${
+                                    !isPersibHome ? 'bg-blue-600' : 'bg-slate-400 dark:bg-slate-600'
+                                  }`}
                                   style={{ width: `${100 - pctHome}%` }}
                                 />
                               </div>
@@ -2851,8 +2884,8 @@ export function MatchCenter() {
                             ⚽ Top Skor (Semua Ajang)
                           </span>
                           <div className="space-y-1 pt-0.5">
-                            {OFFICIAL_SQUAD_2026_2027
-                              .filter((p) => (p.stats?.goals ?? 0) > 0)
+                            {players
+                              .filter((p) => p.category !== 'women' && (p.stats?.goals ?? 0) > 0)
                               .sort((a, b) => (b.stats?.goals ?? 0) - (a.stats?.goals ?? 0))
                               .slice(0, 4)
                               .map((p, pI) => (
@@ -2878,8 +2911,8 @@ export function MatchCenter() {
                             👟 Top Assist (Semua Ajang)
                           </span>
                           <div className="space-y-1 pt-0.5">
-                            {OFFICIAL_SQUAD_2026_2027
-                              .filter((p) => (p.stats?.assists ?? 0) > 0)
+                            {players
+                              .filter((p) => p.category !== 'women' && (p.stats?.assists ?? 0) > 0)
                               .sort((a, b) => (b.stats?.assists ?? 0) - (a.stats?.assists ?? 0))
                               .slice(0, 4)
                               .map((p, pI) => (
@@ -3427,7 +3460,7 @@ export function MatchCenter() {
                   Grup B • Shopee Cup ASEAN
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-orange-600 text-white text-[9px] font-black uppercase tracking-wider">
-                  Puncak Klasemen Grup B
+                  {persibShopeeRank === 1 ? 'Puncak Klasemen Grup B' : `Peringkat #${persibShopeeRank} Grup B`}
                 </span>
               </div>
               <div className="flex items-end justify-between mt-1">
@@ -3436,7 +3469,7 @@ export function MatchCenter() {
                     PERSIB Bandung
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
-                    Menang 6-0 vs Shan United & 3-1 vs Port FC (Rekor Sempurna 100%)
+                    Rekor Grup B: {persibShopeeTeam?.won ?? 2} Menang, {persibShopeeTeam?.drawn ?? 0} Seri, {persibShopeeTeam?.lost ?? 0} Kalah ({persibShopeeTeam?.played ?? 2} Laga)
                   </p>
                 </div>
                 <div className="text-right font-mono">

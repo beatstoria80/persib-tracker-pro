@@ -312,7 +312,13 @@ export function selectPriorityTargetFixture(
   const todayPending = enriched.find(
     (f) => isFixtureTodayWib(f.date, now) && f.status !== 'FINISHED'
   );
-  if (todayPending) return todayPending;
+  const todayKickoffMs = todayPending
+    ? parseIndonesianFixtureDate(todayPending.date, todayPending.time)?.getTime() ?? now.getTime()
+    : 0;
+  const isTodayInsidePreMatchHour = Boolean(
+    todayPending && now.getTime() >= todayKickoffMs - 60 * 60000
+  );
+  if (todayPending && isTodayInsidePreMatchHour) return todayPending;
 
   const unhydratedPastOrToday = enriched
     .filter((f) => {
@@ -327,6 +333,8 @@ export function selectPriorityTargetFixture(
       return db - da;
     });
   if (unhydratedPastOrToday.length > 0) return unhydratedPastOrToday[0];
+
+  if (todayPending) return todayPending;
 
   const upcomingSorted = enriched
     .filter((f) => f.status === 'SCHEDULED')
@@ -901,9 +909,9 @@ export async function fetchSerpApiLiveSports(
   const isToday = isFixtureTodayWib(heroMatch.date, nowDate);
   const isActiveMatchWindow =
     heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -10 && diffMinutes <= 180);
-  // // REFACTOR: Izinkan pemulihan 1x untuk laga 1-3 hari terakhir yang belum terhidrasi lengkap agar cold-start pasca laga otomatis sinkron
+  // // REFACTOR: Izinkan pemulihan 1x untuk laga 1-7 hari terakhir yang belum terhidrasi lengkap agar cold-start pasca laga otomatis sinkron
   const needsRecentPostMatchHydration =
-    diffMinutes > 180 && diffMinutes <= 4320 && fixtureNeedsHydration(heroMatch);
+    diffMinutes > 180 && diffMinutes <= 10080 && fixtureNeedsHydration(heroMatch);
 
   if (!isActiveMatchWindow && !needsRecentPostMatchHydration) {
     return null;
@@ -1092,13 +1100,40 @@ export async function fetchSerpApiLiveSports(
     let extractedEvents: MatchFixture['events'];
     let extractedScorers: string[] | undefined;
 
-    const candidateMatchUrls = organicList
+    // // REFACTOR: Selalu coba ekstrak data kaya (menit laga nyata, statistik live, gol & kartu) dari FotMob/Official Match Page; bila belum ada link FotMob pada query awal Liga 1/ACL2, lakukan 1x fallback query fotmob
+    let candidateMatchUrls = organicList
       .map((r) => r.link || '')
       .filter((link) =>
         /fotmob\.com\/(?:[a-z]{2}\/)?matches\/|aseanutdfc\.com\/.*\/match\/.*\/details|the-afc\.com\/.*match|ileague\.id\/.*match/i.test(
           link
         )
       );
+
+    const hasFotMobLink = candidateMatchUrls.some((u) => /fotmob\.com/i.test(u));
+    if (!hasFotMobLink && heroMatch.tournamentKey !== 'shopee_cup' && !cachedMatchPageUrls.has(heroMatch.id)) {
+      try {
+        const fbCtrl = new AbortController();
+        const fbTimeout = setTimeout(() => fbCtrl.abort(), 4500);
+        const fbQuery = `${cleanHome} vs ${cleanAway} ${heroYear} fotmob`;
+        const fbUrl = `https://serpapi.com/search.json?engine=google&q=${encodeURIComponent(
+          fbQuery
+        )}&gl=id&hl=id&api_key=${encodeURIComponent(serpApiKey)}`;
+        const fbRes = await fetch(fbUrl, { cache: 'no-store', signal: fbCtrl.signal });
+        clearTimeout(fbTimeout);
+        if (fbRes.ok) {
+          const fbJson = (await fbRes.json()) as SerpApiSportsResponse;
+          const fbLinks = (fbJson.organic_results || [])
+            .map((r) => r.link || '')
+            .filter((link) => /fotmob\.com\/(?:[a-z]{2}\/)?matches\//i.test(link));
+          if (fbLinks.length > 0) {
+            candidateMatchUrls = Array.from(new Set([...fbLinks, ...candidateMatchUrls]));
+          }
+        }
+      } catch {
+        // Ignore fallback lookup failure
+      }
+    }
+
     if (candidateMatchUrls.length > 0) {
       cachedMatchPageUrls.set(heroMatch.id, candidateMatchUrls);
     }
@@ -1821,7 +1856,7 @@ export async function fetchOfficialYouTubeMatchMedia(
   const forbiddenNoiseRegex =
     /\b(pes\s*\d*|efootball|fifa\s*\d*|fc\s*2[456]|gameplay|simulasi|prediksi|cara nonton|link live|live streaming|react|reaction)\b/i;
   const officialChannelRegex =
-    /^(indosiar|persib|persib tv|official\s+\w+|rcti|rcti\s+sports|the\s+afc\s+hub|afc|asean\s+united|vidio|i\.?league|liga\s*1|vision\+)/i;
+    /^(indosiar|persib|persib tv|official\s+\w+|official\s+inews|inews|rcti|rcti\s+sports|the\s+afc\s+hub|afc|asean\s+united|vidio|i\.?league|liga\s*1|vision\+)/i;
 
   const scoreStrA =
     typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number'
@@ -1848,7 +1883,10 @@ export async function fetchOfficialYouTubeMatchMedia(
 
     let pts = 0;
     if (officialChannelRegex.test(item.channel.trim())) pts += 80;
-    if (/highlight|cuplikan|full\s*match/i.test(tLow)) pts += 30;
+    if (/highlight|cuplikan|full\s*match|rangkuman/i.test(tLow)) pts += 35;
+    if (fixture.status === 'FINISHED' && /\blive\b/.test(tLow) && !/highlight|cuplikan/i.test(tLow)) {
+      pts -= 30;
+    }
     if (scoreStrA && (tLow.includes(scoreStrA) || tLow.includes(scoreStrB))) pts += 15;
     if (tLow.includes(fixtureYear) || tLow.includes('2026/27') || tLow.includes('2026-27')) pts += 20;
     if (isWrongSeasonYear(tLow)) pts -= 90;
@@ -2619,13 +2657,23 @@ function extractScoreFromHeadlines(
           ) ||
           cleanHl.includes('menangkan persib') ||
           cleanHl.includes('menangkan maung');
+        const oppVerbRegex =
+          opponentKeywords.length > 0
+            ? new RegExp(
+                `(?:${opponentKeywords.join('|')})[^.!]{0,22}\\b(?:menang|tekuk|tumbangkan|kalahkan|hajar|hantam|sikat|bungkam|taklukkan)\\b`
+              )
+            : null;
+        // // REFACTOR: Tangkap kata kerja kemenangan lawan secara eksplisit agar skor "Persib vs Lawan X-Y" saat PERSIB kalah tidak tertukar posisi home/away
         const oppWonPhrase =
-          /\b(?:persib(?:\s+bandung)?|maung)\s+(?:kalah|tumbang|takluk|keok|dipermalukan|dihajar)\b/.test(
+          /\b(?:persib(?:\s+bandung)?|maung)\s+(?:kalah|tumbang|takluk|keok|menyerah|dipermalukan|dihajar|dibungkam|ditaklukkan)\b/.test(
             cleanHl
           ) ||
+          Boolean(oppVerbRegex && oppVerbRegex.test(cleanHl)) ||
           cleanHl.includes('tekuk persib') ||
           cleanHl.includes('tumbangkan persib') ||
           cleanHl.includes('sikat pangeran biru') ||
+          cleanHl.includes('bungkam persib') ||
+          cleanHl.includes('hajar persib') ||
           cleanHl.includes('kalahkan persib');
 
         const vsIdx = cleanHl.search(/\bvs\b/);
@@ -4238,17 +4286,22 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 // Jika official I-League detail sudah memberi gol & seluruh kartu linimasa lengkap,
                 // perkaya gol tersebut dengan assist faktual hasil ekstraksi Groq dari laporan pertandingan (misal Julio Cesar, Thom Haye, Barros)
                 // tanpa menghapus kartu linimasa atau statistik resmi I-League!
+                const ileagueDetails =
+                  officialMatchSummary && officialMatchSummary.matchId === targetFix.id
+                    ? officialMatchSummary.detailedEvents || []
+                    : [];
+                const fotmobDetails =
+                  serpApiSnapshot && serpApiSnapshot.matchId === targetFix.id
+                    ? serpApiSnapshot.detailedEvents || []
+                    : [];
+                // // REFACTOR: Pilih sumber resmi dengan detail kejadian terlengkap (FotMob vs I-League) lalu perkaya assist dari sumber lainnya
                 const baseOfficialDetails =
-                  officialMatchSummary &&
-                  officialMatchSummary.matchId === targetFix.id &&
-                  officialMatchSummary.detailedEvents &&
-                  officialMatchSummary.detailedEvents.length > 0
-                    ? officialMatchSummary.detailedEvents
-                    : serpApiSnapshot &&
-                      serpApiSnapshot.matchId === targetFix.id &&
-                      serpApiSnapshot.detailedEvents &&
-                      serpApiSnapshot.detailedEvents.length > 0
-                    ? serpApiSnapshot.detailedEvents
+                  fotmobDetails.length > ileagueDetails.length
+                    ? fotmobDetails
+                    : ileagueDetails.length > 0
+                    ? ileagueDetails
+                    : fotmobDetails.length > 0
+                    ? fotmobDetails
                     : null;
 
                 // // REFACTOR: Pertahankan daftar gol & kartu lengkap dari sumber resmi (I-League / FotMob) dan hanya perkaya assist yang kosong tanpa menimpa peristiwa resmi
