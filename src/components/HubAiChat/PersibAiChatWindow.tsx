@@ -27,6 +27,8 @@ function cleanAiResponseText(rawText: string): string {
   if (!rawText) return '';
   return rawText
     .replace(/<br\s*\/?>/gi, '\n')
+    // Strip Exa/browser_search citation markers
+    .replace(/\u3010[^\u3011]*\u3011/g, '')
     // Remove markdown bold asterisks **text** -> text across multiple lines
     .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
     // Remove any leftover double asterisks
@@ -70,7 +72,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
       id: 'init-1',
       sender: 'ai',
       text:
-        'Sampurasun! ⚽💬\n\nSelamat datang di Football & Persib AI Chat (LLM Umum + Berita Sepak Bola Internasional & PERSIB Real-Time).\n\nTanyakan apa saja seputar:\n• 🌍 Sepak Bola Internasional: Premier League, Champions League, La Liga, Serie A, Bundesliga, Piala Dunia & Transfer Global\n• ⭐ PERSIB Bandung: ACL Two (The Cong-Viettel vs PERSIB, 17:00 WIB), BRI Super League & Shopee Cup\n• 📋 Analisis Taktik, Profil Pemain Dunia, Timnas Indonesia & Regulasi Sepak Bola\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
+        'Sampurasun! ⚽🌍💬\n\nSelamat datang di Football & PERSIB Global AI Chat (LLM Independen + Live Internet Search Real-Time).\n\nTanyakan apa saja seputar sepak bola seluruh dunia maupun PERSIB:\n• 🌍 Sepak Bola Dunia: Premier League, Champions League, La Liga, Serie A, Bundesliga, Piala Dunia, FIFA & Transfer Global Real-Time\n• 🇮🇩 Timnas Indonesia & Asia: Ranking FIFA, Kualifikasi, ACL Two & Shopee Cup ASEAN\n• ⭐ PERSIB Bandung: Update jadwal terkini, skor live, klasemen dinamis & taktik Igor Tolić\n\nSilakan pilih topik cepat di atas atau ketik pertanyaan langsung!',
       timestamp: 'Baru saja',
       category: 'general',
       actionableTips: [
@@ -145,10 +147,24 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
         throw new Error('API offline');
       }
     } catch {
-      // Deterministic instant fallback
-      const fallbackMsg = PersibIntelligenceEngine.generateResponse(text);
-      fallbackMsg.text = cleanAiResponseText(fallbackMsg.text);
-      setMessages((prev) => [...prev, fallbackMsg]);
+      // Only use local offline PERSIB engine when the question explicitly targets PERSIB; global football queries receive a neutral network retry prompt
+      const isPersibQ = /\b(persib|bobotoh|maung|pangeran biru|igor tolic|thom haye|peralta|menalo|sekulic|guaycochea|gbla)\b/i.test(text);
+      if (isPersibQ) {
+        const fallbackMsg = PersibIntelligenceEngine.generateResponse(text);
+        fallbackMsg.text = cleanAiResponseText(fallbackMsg.text);
+        setMessages((prev) => [...prev, fallbackMsg]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: createMessageId('ai'),
+            sender: 'ai',
+            text: 'Koneksi ke mesin pencarian web AI Global sedang gangguan sesaat. Silakan kirim ulang pertanyaan Anda untuk mendapatkan data sepak bola dunia real-time.',
+            timestamp: getLocalWibTimeString(),
+            category: 'general',
+          },
+        ]);
+      }
     } finally {
       setIsLoading(false);
       setTimeout(() => inputRef.current?.focus(), 100);
@@ -166,7 +182,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
       {
         id: createMessageId('init'),
         sender: 'ai',
-        text: 'Obrolan telah direset. Ada yang ingin Bobotoh ketahui seputar jadwal, klasemen, atau taktik Persib musim 2026/2027?',
+        text: 'Obrolan telah direset. Silakan tanyakan berita, klasemen, skor, atau transfer sepak bola dunia maupun kabar terbaru PERSIB Bandung!',
         timestamp: getLocalWibTimeString(),
         category: 'general',
       },
@@ -226,7 +242,7 @@ export function PersibAiChatWindow({ onClose, isStandalonePage = false }: Persib
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               </div>
               <span className="text-[9.5px] font-mono text-slate-400 block leading-none">
-                AI Groq • 2026/2027 Active Ground Truth
+                Groq AI • Independent World Football + Live Web
               </span>
             </div>
           </div>

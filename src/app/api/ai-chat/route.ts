@@ -6,6 +6,7 @@ import {
   requestGroqChatCompletion,
   ChatMessage,
 } from '@/lib/groq-chat';
+import { supplyLiveClubData } from '@/lib/groq-collector';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -156,41 +157,66 @@ export async function POST(req: NextRequest) {
         timeZone: 'UTC',
       }) + ' WIB';
 
-    // 1. DYNAMIC GROUNDING COLLECTION (Global & PERSIB Google News RSS)
-    const liveGoogleHeadlines = await collectLiveGroundingForChat(userMessage);
+    // 1. DYNAMIC GROUNDING COLLECTION (Global Web RSS + Live Club Data if PERSIB-focused)
+    const [liveGoogleHeadlines, liveClubData] = await Promise.all([
+      collectLiveGroundingForChat(userMessage),
+      isPersibTopic ? supplyLiveClubData().catch(() => null) : Promise.resolve(null),
+    ]);
 
     const groundingContext =
       liveGoogleHeadlines.length > 0
-        ? `BERITA & HASIL TERKINI DARI GOOGLE NEWS RSS REAL-TIME (${isPersibTopic ? 'PERSIB & KOMPETISI TERKAIT' : 'SEPAK BOLA INTERNASIONAL & GLOBAL'}):\n` +
+        ? `BERITA & HEADLINE TERKINI REAL-TIME (${isPersibTopic ? 'PERSIB & KOMPETISI TERKAIT' : 'SEPAK BOLA DUNIA & INTERNASIONAL'}):\n` +
           liveGoogleHeadlines.map((h, i) => `${i + 1}. ${h}`).join('\n')
-        : 'Tidak ada berita RSS tambahan untuk kueri ini. Gunakan pengetahuan luas LLM sepak bola internasional dan informasi umum yang akurat.';
+        : 'Gunakan tool pencarian web browser_search secara aktif untuk mengambil data sepak bola terkini langsung dari internet.';
 
-    // Inject internal PERSIB reference ONLY when the user asks about PERSIB
-    const persibReferenceContext = isPersibTopic
-      ? `\nREFERENSI KONTEKS KLUB PERSIB BANDUNG (2026/2027):\n` +
-        `- Pelatih Kepala (Head Coach Resmi): Igor Tolić (Kroasia, resmi menjabat Pelatih Kepala PERSIB Bandung sejak Mei 2026).\n` +
-        `- ACL Two Matchday 5 & 6: PERSIB 3 - 1 FC Seoul (MD5), The Cong-Viettel 0 - 1 PERSIB (MD6, gol Uilliam Barros 30' | Juara Grup E, 18 poin) — Lolos ke Babak 16 Besar ACL Two.\n` +
-        `- Agenda Terkini Shopee Cup MD3 & Super League: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • Shopee Cup MD3), PERSIB vs PSS Sleman (Senin, 14 Des 2026, 19:30 WIB • Super League P13).\n` +
-        `- Status Disiplin Skuad: Mariano Peralta (#10) menjalani skorsing 3 laga Super League dari Komdis PSSI + denda Rp 10 Juta (absen vs Persita P11, vs Persebaya P12, dan vs PSS Sleman P13; sah bermain kembali di Pekan 14 vs Arema FC serta sah di ACL Two & Shopee Cup).\n` +
-        `- Pilar Inti & Statistik Musim 2026/2027: Balša Sekulić #99 (10G/3A), Mariano Peralta #10 (9G/5A), Luka Menalo #9 (8G/4A), Thom Haye #33 (1G/10A), Luciano Guaycochea #8 (3G/5A), Beckham Putra #7 (3G/5A), Ragnar Oratmangoen #77 (0G/5A), Marc Klok #23 (1G/4A).\n`
-      : '';
+    // Inject dynamic live PERSIB telemetry ONLY when the user asks about PERSIB (never static/stale snapshots)
+    let persibReferenceContext = '';
+    if (isPersibTopic) {
+      if (liveClubData) {
+        const topLiga1 = (liveClubData.leagueStandings?.allClubs || []).slice(0, 6)
+          .map((c) => `#${c.rank} ${c.team} (${c.points} poin, ${c.played} main)`)
+          .join(' | ');
+        const shopeeRows = (liveClubData.shopeeCupStandings || [])
+          .map((t, i) => `#${i + 1} ${t.name} (${t.points} poin, ${t.played} main)`)
+          .join(' | ');
+        const recentOrNextFixtures = (liveClubData.fixtures || [])
+          .filter((f) => f.status === 'LIVE' || f.status === 'SCHEDULED' || f.id === 'shopee-26-md3-upcoming' || f.id === 'l1-p12')
+          .slice(0, 6)
+          .map((f) => `${f.roundOrWeek}: ${f.homeTeam} vs ${f.awayTeam} (${f.date} ${f.time}) [${f.status}${typeof f.homeScore === 'number' ? ` ${f.homeScore}-${f.awayScore}` : ''}]`)
+          .join('\n  ');
+        persibReferenceContext =
+          `\nKONTEKS REAL-TIME KLUB PERSIB BANDUNG (TERVERIFIKASI SERVER PER ${nowWibDateStr}):\n` +
+          `- Pelatih Kepala (Head Coach Resmi): Igor Tolić (Kroasia, memimpin penuh skuad utama PERSIB sejak Mei 2026).\n` +
+          `- Agenda / Status Terkini: ${liveClubData.currentStageName}\n` +
+          `- Klasemen Super League (Top 6): ${topLiga1 || `Peringkat #${liveClubData.leagueStandings?.persibRank || '-'}`}\n` +
+          `- Klasemen Shopee Cup Grup B: ${shopeeRows}\n` +
+          `- Jadwal & Hasil Kunci:\n  ${recentOrNextFixtures}\n` +
+          `- Pilar Inti Skuad: Teja Paku Alam (#14), Eliano Reijnders (#2), Gabriel Mutombo (#3), Sandy Walsh (#6), Patricio Matricardi (#48), Luciano Guaycochea (#8), Marc Klok (#23), Thom Haye (#33), Luka Menalo (#9), Mariano Peralta (#10), Balša Sekulić (#99), Beckham Putra (#7), Adam Alis (#18), Ragnar Oratmangoen (#77).\n`;
+      } else {
+        persibReferenceContext =
+          `\nREFERENSI DASAR KLUB PERSIB BANDUNG:\n` +
+          `- Pelatih Kepala Resmi: Igor Tolić (Kroasia, menjabat sejak Mei 2026).\n` +
+          `- Gunakan tool browser_search untuk mengambil skor, klasemen, jadwal, dan berita terbaru PERSIB Bandung per ${nowWibDateStr}.\n`;
+      }
+    }
 
-    // 2. GENERAL LLM INTELLIGENCE + GLOBAL FOOTBALL NEWS SYSTEM PROMPT
-    const systemPrompt = `Kamu adalah Asisten AI Sepak Bola Global & PERSIB Bandung berbasis kecerdasan LLM umum yang dilengkapi berita Google News RSS real-time (Indonesia & Internasional).
-WAKTU SERVER SAAT INI: ${nowWibDateStr}, pukul ${nowWibTimeStr}.
+    // 2. INDEPENDENT REAL-TIME GLOBAL FOOTBALL LLM SYSTEM PROMPT + WEB SEARCH GROUNDING
+    const systemPrompt = `Kamu adalah Asisten Kecerdasan Buatan (AI) Pengetahuan Sepak Bola Dunia yang Independen, Real-Time, dan Up-to-Date hingga detik ini (${nowWibDateStr}, ${nowWibTimeStr}).
+PERAN UTAMA: Menjawab pertanyaan tentang seluruh ekosistem sepak bola dunia maupun PERSIB Bandung dengan bebas tanpa terkekang oleh database statis internal aplikasi.
 
 ${groundingContext}${persibReferenceContext}
 
-PRINSIP MENJAWAB (KECERDASAN LLM UMUM + BERITA SEPAK BOLA INTERNASIONAL):
-1. CAKUPAN GLOBAL & BEBAS BATAS INTERNAL:
-   - Jawab pertanyaan apa pun tentang sepak bola internasional (Premier League, UEFA Champions League, La Liga, Serie A, Bundesliga, Ligue 1, Piala Dunia, Euro, Copa America, AFC, FIFA, Timnas Indonesia, transfer pemain dunia, profil pemain/pelatih, regulasi VAR/IFAB, analisis taktik, hingga pertanyaan umum di luar data internal PERSIB) secara luas, cerdas, objektif, dan mendalam menggunakan kapabilitas penuh LLM umum.
-   - Jika pengguna TIDAK bertanya tentang PERSIB, JANGAN memaksakan topik PERSIB atau menyisipkan jadwal/statistik internal PERSIB ke dalam jawaban. Fokus penuh menjawab topik internasional/umum yang ditanyakan pengguna.
-2. INTEGRASI BERITA REAL-TIME & ANTI-HALUSINASI:
-   - Gabungkan pengetahuan mendalam LLM dengan headline Google News RSS di atas untuk berita, hasil laga, dan isu transfer terbaru.
-   - DILARANG mengarang skor pertandingan atau fakta terbaru yang belum terjadi; jika informasi live detik ini belum terkonfirmasi di berita RSS dan di luar data pengetahuan model, sampaikan dengan jujur dan jelaskan konteks terkininya.
-3. GAYA & FORMAT JAWABAN:
-   - Gunakan bahasa Indonesia yang luwes, informatif, netral-analitis (atau hangat khas Bobotoh jika topik memang seputar PERSIB).
-   - DILARANG menggunakan simbol markdown ** (bold), _ (italic), # (heading), atau tag HTML <br>. Gunakan poin bernomor atau bullet sederhana (• atau -) agar bersih dan mudah dibaca di layar mobile.`;
+PRINSIP KERJA WAJIB (INDEPENDENT WORLD FOOTBALL REAL-TIME INTELLIGENCE):
+1. AKSES INTERNET & PENGETAHUAN DUNIA REAL-TIME (WAJIB AKTIF):
+   - Kamu dibekali tool pencarian internet langsung (browser_search). UNTUK SETIAP pertanyaan tentang skor terkini, klasemen liga Eropa/dunia (Premier League, UEFA Champions League, La Liga, Serie A, Bundesliga, Ligue 1, Saudi Pro League, J-League, ACL Elite/Two, AFF), rumor/kesepakatan transfer pemain, cedera, statistik pemain terbaru, ranking FIFA, Piala Dunia 2026, hingga jadwal/kabar Timnas Indonesia, WAJIB jalankan browser_search agar datamu benar-benar up-to-date sesuai tanggal hari ini (${nowWibDateStr})!
+   - JANGAN PERNAH berkata "pengetahuan saya hanya sampai 2024/2025" atau "saya hanya memiliki data PERSIB" — gunakan browser_search untuk mendapatkan fakta terbaru dari web publik!
+2. PEMISAHAN KETAT TOPIK GLOBAL vs TOPIK PERSIB:
+   - Jika pengguna bertanya tentang sepak bola dunia, liga top Eropa, pemain/manajer internasional, transfer dunia, Piala Dunia, atau Timnas Indonesia (TIDAK menyebut PERSIB), JANGAN memaksakan menyebut atau menyelipkan info PERSIB ke dalam jawaban. Fokus 100% menjawab topik yang ditanyakan secara mendalam dan faktual!
+3. AKURASI FAKTA & ANTI-HALUSINASI:
+   - Gabungkan hasil pencarian internet langsung (browser_search) dan headline RSS terkini. Jika ada perbedaan antara memori lama dan hasil pencarian internet terbaru per ${nowWibDateStr}, PRIORITASKAN hasil web terbaru!
+4. GAYA & FORMAT JAWABAN BERSIH:
+   - Jawab dalam Bahasa Indonesia yang cerdas, analitis, rapi, dan enak dibaca di layar HP.
+   - DILARANG menggunakan simbol markdown ** (bold), _ (italic), # (heading), <br>, atau tanda sitasi kurung 【...】. Gunakan poin bernomor atau bullet sederhana (• atau -).`;
 
     const messagesToSend: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -201,10 +227,11 @@ PRINSIP MENJAWAB (KECERDASAN LLM UMUM + BERITA SEPAK BOLA INTERNASIONAL):
       { role: 'user', content: userMessage },
     ];
 
-    // 3. EXECUTE GROQ CHAT COMPLETION
+    // 3. EXECUTE GROQ CHAT COMPLETION WITH LIVE WEB SEARCH
     const groqResult = await requestGroqChatCompletion(messagesToSend, {
-      temperature: 0.35,
-      maxTokens: 1200,
+      temperature: 0.3,
+      maxTokens: 2048,
+      enableWebSearch: true,
     });
 
     if (groqResult && groqResult.content) {

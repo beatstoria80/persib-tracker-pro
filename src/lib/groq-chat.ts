@@ -9,6 +9,8 @@ export function cleanAiResponseText(rawText: string): string {
   if (!rawText) return '';
   return rawText
     .replace(/<br\s*\/?>/gi, '\n')
+    // Strip Exa/Groq browser_search inline citation brackets e.g. 【2†L6-L14】
+    .replace(/\u3010[^\u3011]*\u3011/g, '')
     .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
     .replace(/\*\*/g, '')
     .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$|[.,!?:;])/g, '$1$2')
@@ -29,6 +31,7 @@ export interface ChatCompletionOptions {
   model?: string;
   temperature?: number;
   maxTokens?: number;
+  enableWebSearch?: boolean;
 }
 
 const PERSIB_TOPIC_KEYWORDS = [
@@ -95,47 +98,26 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
   const isPersibTopic = isPersibFocusedQuery(userMessage);
 
   interface RssSearchTask {
-    query: string;
-    hl: string;
-    gl: string;
-    ceid: string;
+    url: string;
   }
 
   const searchTasks: RssSearchTask[] = [];
 
   if (isPersibTopic) {
-    if (meaningfulWords) {
-      searchTasks.push({
-        query: `PERSIB Bandung ${meaningfulWords}`,
-        hl: 'id',
-        gl: 'ID',
-        ceid: 'ID:id',
-      });
-    }
+    const q1 = meaningfulWords ? `PERSIB Bandung ${meaningfulWords}` : 'PERSIB Bandung berita skor terkini';
+    let q2 = 'PERSIB Bandung berita skor hasil terkini';
     if (cleanInput.includes('acl') || cleanInput.includes('seoul') || cleanInput.includes('viettel') || cleanInput.includes('asia')) {
-      searchTasks.push({
-        query: 'PERSIB Bandung ACL Two skor hasil klasemen',
-        hl: 'id',
-        gl: 'ID',
-        ceid: 'ID:id',
-      });
+      q2 = 'PERSIB Bandung ACL Two skor hasil klasemen';
     } else if (cleanInput.includes('jadwal') || cleanInput.includes('kapan') || cleanInput.includes('lawan')) {
-      searchTasks.push({
-        query: 'PERSIB Bandung jadwal pertandingan berikutnya',
-        hl: 'id',
-        gl: 'ID',
-        ceid: 'ID:id',
-      });
-    } else {
-      searchTasks.push({
-        query: 'PERSIB Bandung berita skor hasil terkini',
-        hl: 'id',
-        gl: 'ID',
-        ceid: 'ID:id',
-      });
+      q2 = 'PERSIB Bandung jadwal pertandingan berikutnya';
     }
+    searchTasks.push(
+      { url: `https://news.google.com/rss/search?q=${encodeURIComponent(q1)}&hl=id&gl=ID&ceid=ID:id` },
+      { url: `https://news.google.com/rss/search?q=${encodeURIComponent(q2)}&hl=id&gl=ID&ceid=ID:id` },
+      { url: `https://www.bing.com/news/search?q=${encodeURIComponent(q1)}&format=rss` }
+    );
   } else {
-    // Global & International Football + General Topic Grounding (ID + EN Google News RSS)
+    // // REFACTOR: Gunakan Google News RSS (ID + EN) & Bing News RSS untuk grounding berita sepak bola dunia secara paralel & mandiri
     const idQuery = meaningfulWords
       ? `${meaningfulWords} sepak bola`
       : 'berita sepak bola internasional liga champions premier league terkini';
@@ -144,8 +126,9 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
       : 'international football news champions league premier league';
 
     searchTasks.push(
-      { query: idQuery, hl: 'id', gl: 'ID', ceid: 'ID:id' },
-      { query: enQuery, hl: 'en', gl: 'US', ceid: 'US:en' }
+      { url: `https://news.google.com/rss/search?q=${encodeURIComponent(idQuery)}&hl=id&gl=ID&ceid=ID:id` },
+      { url: `https://news.google.com/rss/search?q=${encodeURIComponent(enQuery)}&hl=en&gl=US&ceid=US:en` },
+      { url: `https://www.bing.com/news/search?q=${encodeURIComponent(enQuery)}&format=rss` }
     );
   }
 
@@ -153,19 +136,16 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
   const seenHeadlines = new Set<string>();
 
   await Promise.all(
-    searchTasks.slice(0, 2).map(async (task) => {
+    searchTasks.map(async (task) => {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3500);
-        const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
-          task.query
-        )}&hl=${task.hl}&gl=${task.gl}&ceid=${task.ceid}`;
 
-        const res = await fetch(rssUrl, {
+        const res = await fetch(task.url, {
           cache: 'no-store',
           signal: controller.signal,
           headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerChatGrounding/3.0)',
+            'User-Agent': 'Mozilla/5.0 (compatible; PersibTrackerChatGrounding/4.0)',
           },
         });
         clearTimeout(timeout);
@@ -197,6 +177,14 @@ export async function collectLiveGroundingForChat(userMessage: string): Promise<
   return collectedHeadlines;
 }
 
+interface GroqChatRequestBody {
+  model: string;
+  messages: ChatMessage[];
+  temperature: number;
+  max_tokens: number;
+  tools?: Array<{ type: 'browser_search' }>;
+}
+
 export async function requestGroqChatCompletion(
   messages: ChatMessage[],
   options: ChatCompletionOptions = {}
@@ -210,22 +198,36 @@ export async function requestGroqChatCompletion(
   const candidateModels = Array.from(
     new Set([primaryModel, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])
   );
+  const enableWebSearch = options.enableWebSearch !== false;
 
   for (const model of candidateModels) {
+    const supportsBrowserSearch =
+      enableWebSearch && model.startsWith('openai/gpt-oss-');
+
+    const payload: GroqChatRequestBody = {
+      model,
+      messages,
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 2048,
+    };
+    if (supportsBrowserSearch) {
+      // // REFACTOR: Aktifkan tool browser_search bawaan Groq GPT-OSS agar AI chat mampu mencari berita, klasemen, skor & transfer sepak bola dunia secara real-time di luar data center
+      payload.tools = [{ type: 'browser_search' }];
+    }
+
     try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 22000);
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature: options.temperature ?? 0.25,
-          max_tokens: options.maxTokens ?? 1024,
-        }),
+        body: JSON.stringify(payload),
       });
+      clearTimeout(timeout);
 
       if (res.ok) {
         const json = await res.json();
@@ -233,8 +235,36 @@ export async function requestGroqChatCompletion(
         if (typeof rawContent === 'string' && rawContent.trim()) {
           return {
             content: cleanAiResponseText(rawContent),
-            modelUsed: model,
+            modelUsed: supportsBrowserSearch ? `${model}-live-web` : model,
           };
+        }
+      }
+
+      // Fallback call without tools if web tool invocation returned non-ok on this model
+      if (supportsBrowserSearch) {
+        const fallbackPayload: GroqChatRequestBody = {
+          model,
+          messages,
+          temperature: options.temperature ?? 0.3,
+          max_tokens: options.maxTokens ?? 1500,
+        };
+        const fbRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(fallbackPayload),
+        });
+        if (fbRes.ok) {
+          const fbJson = await fbRes.json();
+          const fbRaw = fbJson?.choices?.[0]?.message?.content;
+          if (typeof fbRaw === 'string' && fbRaw.trim()) {
+            return {
+              content: cleanAiResponseText(fbRaw),
+              modelUsed: model,
+            };
+          }
         }
       }
     } catch (err) {

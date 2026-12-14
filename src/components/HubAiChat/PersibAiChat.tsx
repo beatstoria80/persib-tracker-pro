@@ -22,6 +22,8 @@ function cleanAiResponseText(rawText: string): string {
   if (!rawText) return '';
   return rawText
     .replace(/<br\s*\/?>/gi, '\n')
+    // Strip Exa/browser_search citation markers
+    .replace(/\u3010[^\u3011]*\u3011/g, '')
     // Remove markdown bold asterisks **text** -> text across multiple lines
     .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
     // Remove any leftover double asterisks
@@ -59,10 +61,10 @@ function getLocalWibTimeString(): string {
 }
 
 const QUICK_PROMPTS = [
-  { label: 'Hasil Pekan 10 (2-1 Bali Utd)', icon: Trophy, prompt: 'Bagaimana ulasan hasil akhir kemenangan 2-1 Persib atas Bali United di Pekan 10?' },
-  { label: 'Jadwal Pekan 11 vs Persita', icon: Calendar, prompt: 'Kapan jadwal laga Pekan 11 Persita Tangerang vs PERSIB Bandung di Indomilk Arena?' },
-  { label: 'Klasemen Super League (#4)', icon: Shield, prompt: 'Di peringkat berapa Persib saat ini di klasemen Super League dan berapa poinnya?' },
-  { label: 'Status ACL Two 16 Besar', icon: Zap, prompt: 'Bagaimana status kelolosan Persib Bandung ke Babak 16 Besar ACL Two?' },
+  { label: 'Klasemen Premier League & UCL', icon: Trophy, prompt: 'Bagaimana klasemen terbaru Premier League dan Liga Champions UEFA saat ini?' },
+  { label: 'Update Transfer & Bola Dunia', icon: Zap, prompt: 'Apa berita transfer dan hasil pertandingan sepak bola top dunia paling hangat minggu ini?' },
+  { label: 'Laga PERSIB Berikutnya', icon: Calendar, prompt: 'Kapan jadwal pertandingan PERSIB Bandung terdekat dan update hasil terakhirnya?' },
+  { label: 'Klasemen Super League & ASEAN', icon: Shield, prompt: 'Bagaimana posisi klasemen PERSIB Bandung saat ini di BRI Super League dan Shopee Cup?' },
   { label: 'Taktik Igor Tolić & Skuad', icon: HelpCircle, prompt: 'Bisa jelaskan taktik Pelatih Kepala Igor Tolić dan peran pilar seperti Thom Haye, Sandy Walsh, Luciano Guaycochea, Luka Menalo, Balša Sekulić, dan Peralta?' },
 ];
 
@@ -75,7 +77,7 @@ export function PersibAiChat() {
       id: 'init-1',
       role: 'assistant',
       content:
-        'Sampurasun, Bobotoh! ⚽💬\n\nSelamat datang di Persib Chat resmi musim 2026/2027.\n\nTanyakan apa saja seputar:\n• 🌏 Shopee Cup MD3: Lion City Sailors vs PERSIB (Kamis, 10 Des 2026, 18:30 WIB • RCTI / Vision+)\n• 📅 BRI Super League, ACL Two 16 Besar, & Shopee Cup ASEAN\n• 📊 Klasemen Real-Time: BRI Super League (I-League), Grup E ACL Two (16 Poin), & Grup B Shopee Cup (6 Poin)\n• 📋 Taktik & Skuad: Racikan Pelatih Kepala Igor Tolić, Thom Haye, Sandy Walsh, Luciano Guaycochea, Luka Menalo, Balša Sekulić, Ragnar, Beckham Putra, dan Peralta.\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan langsung!',
+        'Sampurasun, Bobotoh! ⚽🌍💬\n\nSelamat datang di Football & PERSIB Global AI Chat — ditenagai LLM Independen + Live Web Search real-time.\n\nTanyakan apa saja seputar sepak bola seluruh dunia maupun PERSIB Bandung:\n• 🌍 Liga Top Dunia & FIFA: Klasemen, jadwal & skor real-time Premier League, Liga Champions (UCL), La Liga, Serie A, Bundesliga, Piala Dunia, & rumor transfer global\n• 🇮🇩 Timnas Indonesia & Asia: Kabar terkini Timnas, ranking FIFA, ACL Elite/Two, & ASEAN Shopee Cup\n• ⭐ PERSIB Bandung Real-Time: Jadwal laga terdekat, skor terbaru, klasemen dinamis, & taktik Pelatih Kepala Igor Tolić\n\nSilakan pilih topik cepat di bawah atau ketik pertanyaan apa saja!',
       timestamp: 'Baru saja',
     },
   ]);

@@ -17,6 +17,8 @@ export function cleanAiResponseText(rawText: string): string {
   if (!rawText) return '';
   return rawText
     .replace(/<br\s*\/?>/gi, '\n')
+    // Strip Exa/browser_search inline citation brackets
+    .replace(/\u3010[^\u3011]*\u3011/g, '')
     // Remove markdown bold asterisks **text** -> text across multiple lines
     .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
     // Remove any leftover double asterisks
@@ -62,67 +64,46 @@ export interface QuickPrompt {
 
 export const PERSIB_QUICK_PROMPTS: QuickPrompt[] = [
   {
-    id: 'p-pekan10-ft',
-    label: 'Hasil Pekan 10 (2-1 Bali Utd)',
-    category: 'match',
-    icon: '🏆',
-    question: 'Bagaimana ulasan hasil akhir kemenangan 2-1 Persib atas Bali United di Pekan 10?',
+    id: 'g-epl-ucl',
+    label: 'Klasemen Premier League & UCL',
+    category: 'standing',
+    icon: '🌍',
+    question: 'Bagaimana klasemen terbaru Premier League Inggris dan UEFA Champions League saat ini?',
   },
   {
-    id: 'p-pekan11-jadwal',
-    label: 'Jadwal Pekan 11 vs Persita',
+    id: 'g-transfer-world',
+    label: 'Berita Transfer & Bola Dunia',
+    category: 'match',
+    icon: '🔥',
+    question: 'Apa kabar transfer, skor pertandingan besar, dan berita sepak bola top dunia paling terbaru minggu ini?',
+  },
+  {
+    id: 'g-timnas-fifa',
+    label: 'Update Timnas & FIFA',
+    category: 'squad',
+    icon: '🇮🇩',
+    question: 'Bagaimana update terbaru Timnas Indonesia, jadwal internasional, dan ranking FIFA terkini?',
+  },
+  {
+    id: 'p-jadwal-persib',
+    label: 'Jadwal & Hasil PERSIB Terkini',
     category: 'match',
     icon: '⚔️',
-    question: 'Kapan jadwal laga terdekat Persib di Super League Pekan 11 melawan Persita Tangerang?',
-  },
-  {
-    id: 'p-top-scorer',
-    label: 'Top Scorer & Assist Persib',
-    category: 'squad',
-    icon: '🎯',
-    question: 'Siapa saja daftar pencetak gol terbanyak (top scorer) dan raja assist Persib di semua event musim 2026/2027?',
+    question: 'Kapan jadwal laga PERSIB Bandung terdekat dan bagaimana rekap hasil pertandingannya?',
   },
   {
     id: 'p-klasemen-liga',
-    label: 'Klasemen Peringkat 3 Super League',
+    label: 'Klasemen Super League & Shopee Cup',
     category: 'standing',
     icon: '📊',
-    question: 'Di posisi berapa Persib di klasemen sementara Super League pasca kemenangan Pekan 10?',
-  },
-  {
-    id: 'p-shopee-cup',
-    label: 'Jadwal Shopee Cup Grup B',
-    category: 'shopee',
-    icon: '🌏',
-    question: 'Bagaimana jadwal lengkap dan klasemen Persib di Shopee Cup 2026/2027 Grup B?',
-  },
-  {
-    id: 'p-acl-two',
-    label: 'Status 16 Besar ACL Two',
-    category: 'acl',
-    icon: '⭐',
-    question: 'Bagaimana rekor pertandingan dan status Persib Bandung di AFC Champions League Two (ACL Two)?',
+    question: 'Di posisi berapa PERSIB di klasemen BRI Super League dan Shopee Cup Grup B saat ini?',
   },
   {
     id: 'p-taktik-igor-tolic',
     label: 'Racikan Taktik Igor Tolić',
     category: 'tactical',
     icon: '📋',
-    question: 'Bagaimana formasi dan strategi taktikal Pelatih Kepala Igor Tolić menghadapi jadwal padat 3 kompetisi sekaligus?',
-  },
-  {
-    id: 'p-haye-walsh',
-    label: 'Peran Thom Haye & Sandy Walsh',
-    category: 'squad',
-    icon: '👑',
-    question: 'Bagaimana dampak kehadiran Thom Haye dan Sandy Walsh terhadap performa lini tengah dan pertahanan Persib?',
-  },
-  {
-    id: 'p-ragnar-peralta',
-    label: 'Duo Sayap Ragnar & Peralta',
-    category: 'squad',
-    icon: '⚡',
-    question: 'Bagaimana statistik dan kontribusi Ragnar Oratmangoen serta Mariano Peralta di lini depan Maung Bandung?',
+    question: 'Bagaimana formasi dan strategi taktikal Pelatih Kepala Igor Tolić di PERSIB musim 2026/2027?',
   },
 ];
 

@@ -115,9 +115,22 @@ export default function ChatDedicatedPage() {
         throw new Error('API offline');
       }
     } catch {
-      // Deterministic instant fallback
-      const fallbackMsg = PersibIntelligenceEngine.generateResponse(text);
-      setMessages((prev) => [...prev, fallbackMsg]);
+      const isPersibQ = /\b(persib|bobotoh|maung|pangeran biru|igor tolic|thom haye|peralta|menalo|sekulic|guaycochea|gbla)\b/i.test(text);
+      if (isPersibQ) {
+        const fallbackMsg = PersibIntelligenceEngine.generateResponse(text);
+        setMessages((prev) => [...prev, fallbackMsg]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: createMessageId('ai'),
+            sender: 'ai',
+            text: 'Koneksi ke mesin pencarian web AI Global sedang gangguan sesaat. Silakan kirim ulang pertanyaan Anda untuk mendapatkan data sepak bola dunia real-time.',
+            timestamp: getLocalWibTimeString(),
+            category: 'general',
+          },
+        ]);
+      }
     } finally {
       setIsLoading(false);
       setTimeout(() => inputRef.current?.focus(), 100);
