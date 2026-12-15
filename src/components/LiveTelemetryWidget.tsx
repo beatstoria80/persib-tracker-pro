@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Maximize2,
   Minimize2,
-  Shuffle,
   Sparkles,
   Award,
   Globe2,
@@ -126,16 +125,6 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
     }, 10000);
     return () => clearInterval(interval);
   }, [displayFeeds.length]);
-
-  // Handler Shuffle / Acak feed laga secara random
-  const handleShuffleFeed = () => {
-    if (displayFeeds.length <= 1) return;
-    setActiveFeedIndex((prev) => {
-      let nextIndex = Math.floor(Math.random() * displayFeeds.length);
-      if (nextIndex === prev) nextIndex = (prev + 1) % displayFeeds.length;
-      return nextIndex;
-    });
-  };
 
   const safeFeedIndex = displayFeeds.length > 0 ? activeFeedIndex % displayFeeds.length : 0;
   const currentFeed: FeedNewsItem =
@@ -336,53 +325,23 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
               </span>
             </div>
 
-            {/* Action Buttons: Shuffle Acak & Maximize / Minimize Scale */}
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Tombol Acak / Ganti Berita Random */}
+            {/* // REFACTOR: Hilangkan tombol Shuffle (1/3) & Maximize dari header FEEDS; tampilkan tombol Tutup hanya saat mode diperbesar dibuka lewat Buka Penuh */}
+            {isMaximized && (
               <button
                 type="button"
-                onClick={handleShuffleFeed}
-                title="Acak & ganti berita laga kompetisi lain"
-                className={`flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg transition-all active:scale-90 ${
+                onClick={() => setIsMaximized(false)}
+                title="Tutup tampilan penuh"
+                className={`flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-lg transition-all active:scale-90 shrink-0 ${
                   isPro
-                    ? 'bg-slate-800/80 text-cyan-300 hover:bg-slate-700/80 border border-slate-700'
-                    : 'bg-blue-100/80 text-blue-800 hover:bg-blue-200/80 border border-blue-200'
-                }`}
-              >
-                <Shuffle className={`w-3 h-3 ${isPro ? 'text-cyan-300' : 'text-blue-900'}`} />
-                <span className="hidden xs:inline">Acak</span>
-                <span className="font-mono text-[9px] opacity-75">
-                  ({safeFeedIndex + 1}/{displayFeeds.length})
-                </span>
-              </button>
-
-              {/* Tombol Maximize / Minimize Scale */}
-              <button
-                type="button"
-                onClick={() => setIsMaximized((prev) => !prev)}
-                title={isMaximized ? 'Perkecil card (Minimize)' : 'Perbesar card (Maximize)'}
-                className={`flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-lg transition-all active:scale-90 ${
-                  isMaximized
-                    ? 'bg-cyan-500 text-slate-950 shadow-xs'
-                    : isPro
-                    ? 'bg-blue-900/60 text-cyan-300 hover:bg-blue-800/80 border border-blue-700/60'
-                    : 'bg-blue-600 text-white hover:bg-blue-700 shadow-2xs'
+                    ? 'bg-slate-800 text-cyan-300 border border-slate-700'
+                    : 'bg-blue-100 text-blue-900 border border-blue-200'
                 }`}
                 aria-expanded={isMaximized}
               >
-                {isMaximized ? (
-                  <>
-                    <Minimize2 className="w-3 h-3" />
-                    <span>Minimize</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="w-3 h-3" />
-                    <span>Maximize</span>
-                  </>
-                )}
+                <Minimize2 className="w-3 h-3" />
+                <span>Tutup</span>
               </button>
-            </div>
+            )}
           </div>
 
           {/* ISI KONTEN CARD: DINAMIS BERDASARKAN STATUS MAXIMIZED / MINIMIZED */}
