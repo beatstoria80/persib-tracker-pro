@@ -187,8 +187,8 @@ interface ClubTrackerContextType {
   setIsVideoPopupSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
-// // REFACTOR: Naikkan versi storage key browser ke v3 untuk membersihkan sisa cache fixture lama yang sempat tercampur
-const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v3';
+// // REFACTOR: Naikkan versi storage key browser ke v4 untuk membersihkan cache fixture Shopee MD3/RSS lama di perangkat pengguna
+const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v4';
 
 /**
  * Merges incoming dynamic fixtures with browser-persisted Free API snapshots so live & finished
@@ -200,6 +200,7 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
   try {
     localStorage.removeItem('persib_collected_fixtures_v1');
     localStorage.removeItem('persib_collected_fixtures_v2');
+    localStorage.removeItem('persib_collected_fixtures_v3');
     const raw = localStorage.getItem(COLLECTED_FIXTURES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, Partial<MatchFixture>>;
@@ -396,10 +397,11 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const [multiCompetitionFeeds, setMultiCompetitionFeeds] = useState<FeedNewsItem[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        // Bersihkan cache v2 lama yang statis
+        // Bersihkan cache v2 & v3 lama agar feed terbaru langsung dipakai tanpa placeholder lama
         localStorage.removeItem('persib_live_feeds_cache_v2');
+        localStorage.removeItem('persib_live_feeds_cache_v3');
 
-        const cachedRaw = localStorage.getItem('persib_live_feeds_cache_v3');
+        const cachedRaw = localStorage.getItem('persib_live_feeds_cache_v4');
         if (cachedRaw) {
           const parsed = JSON.parse(cachedRaw);
           const now = Date.now();
@@ -506,8 +508,9 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
       setMultiCompetitionFeeds(payload.multiCompetitionFeeds);
       try {
         localStorage.removeItem('persib_live_feeds_cache_v2');
+        localStorage.removeItem('persib_live_feeds_cache_v3');
         localStorage.setItem(
-          'persib_live_feeds_cache_v3',
+          'persib_live_feeds_cache_v4',
           JSON.stringify({
             timestamp: Date.now(),
             feeds: payload.multiCompetitionFeeds,
@@ -586,7 +589,7 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
           setMultiCompetitionFeeds(res.feeds);
           try {
             localStorage.setItem(
-              'persib_live_feeds_cache_v3',
+              'persib_live_feeds_cache_v4',
               JSON.stringify({
                 timestamp: Date.now(),
                 feeds: res.feeds,

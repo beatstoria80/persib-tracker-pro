@@ -2789,13 +2789,14 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
       queries: [
         'PERSIB Bandung Liga 1',
         'PERSIB Bandung Super League',
-        'PERSIB Bandung Persita',
+        'PERSIB Bandung Arema',
         'PERSIB Bandung jadwal',
       ],
       defaultTitle: 'Lanjutan BRI Super League 2026/2027: Persaingan Papan Atas',
       defaultDetail:
         'Armada Pangeran Biru fokus pada persaingan ketat klasemen papan atas BRI Super League 2026/2027. Skuad Igor Tolić terus mempertahankan momentum positif demi mengamankan poin maksimal di tiap pekan kompetisi.',
-      stats: 'Peringkat 4 • 19 Poin • Pekan 11 vs Persita',
+      // // REFACTOR: Hapus teks statis Pekan 11 vs Persita / 19 Poin yang keliru & injeksikan data live dari pipeline utama
+      stats: 'BRI Super League 2026/27 • Update Real-Time PT LIB',
       tag: 'BRI Super League',
     },
     {
@@ -2804,12 +2805,12 @@ export async function fetchMultiCompetitionLiveFeeds(nowWibStr: string): Promise
       queries: [
         'PERSIB Bandung Shopee Cup',
         'PERSIB Bandung ASEAN Club',
-        'PERSIB Bandung Shan United',
+        'PERSIB Bandung Johor',
       ],
-      defaultTitle: 'Puncak Klasemen Grup B Shopee Cup ASEAN Club Championship',
+      defaultTitle: 'Persaingan Grup B Shopee Cup ASEAN Club Championship',
       defaultDetail:
-        'Di kancah Asia Tenggara, PERSIB Bandung tampil perkasa di Shopee Cup ASEAN Club Championship 2026/2027 dengan torehan poin sempurna dan produktivitas gol tinggi, memimpin persaingan Grup B.',
-      stats: 'Puncak Grup B • 6 Poin • Selisih Gol +8',
+        'Di kancah Asia Tenggara, PERSIB Bandung bersaing ketat di papan atas Grup B Shopee Cup ASEAN Club Championship 2026/2027 menatap laga lanjutan krusial.',
+      stats: 'Grup B ASEAN Club Championship 2026/27',
       tag: 'Shopee Cup ASEAN',
     },
   ];
@@ -2999,9 +3000,9 @@ function extractScoreFromHeadlines(
                 `(?:${opponentKeywords.join('|')})[^.!]{0,22}\\b(?:menang|tekuk|tumbangkan|kalahkan|hajar|hantam|sikat|bungkam|taklukkan)\\b`
               )
             : null;
-        // // REFACTOR: Tangkap kata kerja kemenangan lawan secara eksplisit agar skor "Persib vs Lawan X-Y" saat PERSIB kalah tidak tertukar posisi home/away
+        // // REFACTOR: Tangkap kata kerja kekalahan pasif & kemenangan lawan secara lengkap agar skor 0-3 tidak terbalik menjadi 3-0
         const oppWonPhrase =
-          /\b(?:persib(?:\s+bandung)?|maung)\s+(?:kalah|tumbang|takluk|keok|menyerah|dipermalukan|dihajar|dibungkam|ditaklukkan)\b/.test(
+          /\b(?:persib(?:\s+bandung)?|maung(?:\s+bandung)?|pangeran biru)\s+(?:kalah|tumbang|takluk|keok|menyerah|kandas|ditekuk|dikalahkan|dibantai|disikat|dipermalukan|dihajar|dibungkam|ditaklukkan|dipaksa menyerah)\b/.test(
             cleanHl
           ) ||
           Boolean(oppVerbRegex && oppVerbRegex.test(cleanHl)) ||
@@ -3082,7 +3083,11 @@ function extractScorersFromHeadlines(
         `(?:${escapedLast}[^.!?]{0,45}\\b(?:cetak\\s+gol|pencetak\\s+gol|gol\\b|bobol|samakan|buka\\s+jalan|buka\\s+keunggulan|penentu|menggandakan|brace|hattrick)|\\b(?:cetak\\s+gol|pencetak\\s+gol|gol\\s+dari|gol)\\b[^.!?]{0,35}${escapedLast})`,
         'i'
       );
-      if (playerNearGoalRegex.test(folded) && !seenPlayers.has(player.name)) {
+      // // REFACTOR: Tolak kalimat gol dianulir / offside / batal agar pemain tidak tercatat mencetak gol fiktif
+      const isDisallowedGoal = /\b(dianulir|offside|batal|dibatalkan|tidak\s+sah|gagal\s+gol|nyaris|peluang)\b/i.test(
+        folded
+      );
+      if (playerNearGoalRegex.test(folded) && !isDisallowedGoal && !seenPlayers.has(player.name)) {
         const minMatch =
           folded.match(/menit\s*(?:ke-)?\s*(\d{1,3}(?:\+\d{1,2})?)/) ||
           folded.match(/\b(\d{1,3}(?:\+\d{1,2})?)'/);
@@ -3126,7 +3131,13 @@ function hydrateMatchDetailsFromHeadlines(
     fixture.highlights = cleanHeadlines.slice(0, 4);
   }
 
-  const extractedGoals = extractScorersFromHeadlines(relevantHeadlines, isPersibHome);
+  const rawExtractedGoals = extractScorersFromHeadlines(relevantHeadlines, isPersibHome);
+  // // REFACTOR: Jangan pernah mencatat gol PERSIB melebihi skor faktual PERSIB (misal 0 gol ketika kalah 0-3)
+  const persibScoreLimit =
+    typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number'
+      ? Math.max(0, isPersibHome ? fixture.homeScore : fixture.awayScore)
+      : rawExtractedGoals.length;
+  const extractedGoals = rawExtractedGoals.slice(0, persibScoreLimit);
 
   if ((!fixture.detailedEvents || fixture.detailedEvents.length === 0) && extractedGoals.length > 0) {
     fixture.detailedEvents = extractedGoals;
@@ -5085,6 +5096,39 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
   const persibInStandings = calculatedStandings.find(
     (c) => c.isPersib || c.team.toLowerCase().includes('persib')
   );
+  // // REFACTOR: Suntikkan telemetri klasemen & jadwal terdekat real-time ke multiFeeds agar card FEEDS selalu akurat
+  const persibShopeeRankIdx = calculatedShopeeCup.findIndex(
+    (t) => t.isPersib || t.name.toLowerCase().includes('persib')
+  );
+  const persibShopeeRow = persibShopeeRankIdx >= 0 ? calculatedShopeeCup[persibShopeeRankIdx] : undefined;
+  const nextLiga1Fix = dynamicFixtures.find((f) => f.tournamentKey === 'liga1' && f.status !== 'FINISHED');
+  const nextShopeeFix = dynamicFixtures.find((f) => f.tournamentKey === 'shopee_cup' && f.status !== 'FINISHED');
+  const syncedMultiFeeds: FeedNewsItem[] = multiFeeds.map((feed) => {
+    if (feed.competition === 'Super League' && persibInStandings) {
+      const oppName = nextLiga1Fix
+        ? nextLiga1Fix.homeTeam.includes('PERSIB')
+          ? nextLiga1Fix.awayTeam
+          : nextLiga1Fix.homeTeam
+        : '';
+      return {
+        ...feed,
+        stats: `Peringkat #${persibInStandings.rank} • ${persibInStandings.points} Poin${nextLiga1Fix ? ` • Next ${nextLiga1Fix.roundOrWeek.split('(')[0].trim()} vs ${oppName}` : ''}`,
+      };
+    }
+    if (feed.competition === 'Shopee Cup' && persibShopeeRow) {
+      const gd = persibShopeeRow.gf - persibShopeeRow.ga;
+      const oppShopee = nextShopeeFix
+        ? (nextShopeeFix.homeTeam.includes('PERSIB') ? nextShopeeFix.awayTeam : nextShopeeFix.homeTeam)
+            .replace(/\s*\([^)]*\)/g, '')
+            .trim()
+        : '';
+      return {
+        ...feed,
+        stats: `Peringkat #${persibShopeeRankIdx + 1} Grup B • ${persibShopeeRow.points} Poin • SG ${gd >= 0 ? `+${gd}` : gd}${oppShopee ? ` • Next vs ${oppShopee}` : ''}`,
+      };
+    }
+    return feed;
+  });
 
   const activeLiveFixture = dynamicFixtures.find((f) => f.status === 'LIVE');
   const todayMatch = dynamicFixtures.find(
@@ -5156,7 +5200,7 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
     inferenceTimeMs: Date.now() - startTime,
     dataPipelineStatus: 'operational',
     summaryBulletin: dynamicBulletin,
-    multiCompetitionFeeds: multiFeeds,
+    multiCompetitionFeeds: syncedMultiFeeds,
     currentStageName,
     liveMatch: {
       isLive: isCurrentlyLive,
