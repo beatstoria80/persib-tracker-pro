@@ -385,10 +385,11 @@ let inFlightRssPromise: Promise<string[]> | null = null;
 let cachedFeedsSnapshot: FeedsSnapshotCache | null = null;
 let inFlightFeedsPromise: Promise<FeedNewsItem[]> | null = null;
 
-const SUPPLY_LIVE_TTL_MS = 15_000; // 15s during live match window
-const SUPPLY_IDLE_TTL_MS = 60_000; // 60s outside live match window
+// // REFACTOR: Pangkas TTL cache saat laga LIVE (8s) dan idle (30s) agar skor/menit/klasemen segera diperbarui tanpa menunggu 10 menit
+const SUPPLY_LIVE_TTL_MS = 8_000; // 8s during live match window
+const SUPPLY_IDLE_TTL_MS = 30_000; // 30s outside live match window
 const FORCE_REFRESH_COOLDOWN_MS = 10_000; // Protect free Groq & RSS APIs against rapid clicks
-const RSS_CACHE_TTL_MS = 20_000; // 20s RSS snapshot TTL
+const RSS_CACHE_TTL_MS = 10_000; // 10s RSS snapshot TTL
 const FEEDS_CACHE_TTL_MS = 90_000; // 90s multi-competition RSS feeds TTL
 
 // Quota-safe SerpApi Google Sports Live Cache
@@ -546,8 +547,8 @@ let cachedSerpApiSnapshot: SerpApiLiveSnapshot | null = null;
 // // REFACTOR: Simpan URL match center resmi per fixture ID agar polling live 15s bisa membaca jam menit & statistik FotMob tanpa menguras kuota SerpApi
 const cachedMatchPageUrls = new Map<string, string[]>();
 let lastForcedSerpApiMs = 0;
-const SERPAPI_LIVE_TTL_MS = 120_000; // 2 minutes during live window (protects 250/mo free tier)
-const SERPAPI_UNMATCHED_LIVE_TTL_MS = 45_000; // 45s retry when in live window without confirmed match status yet
+const SERPAPI_LIVE_TTL_MS = 90_000; // 90s during live window (direct FotMob polling takes over every 8s once URL found!)
+const SERPAPI_UNMATCHED_LIVE_TTL_MS = 25_000; // 25s retry when in live window without confirmed match status yet
 const SERPAPI_FORCED_COOLDOWN_MS = 20_000; // Min 20s between forced SerpApi calls
 const SERPAPI_IDLE_TTL_MS = 21_600_000; // 6 hours outside live window or after FT
 
@@ -1275,7 +1276,8 @@ interface ILeagueStandingsCacheEntry {
 
 let cachedILeagueStandings: ILeagueStandingsCacheEntry | null = null;
 let inFlightILeagueStandings: Promise<LeagueStandingRow[] | null> | null = null;
-const ILEAGUE_STANDINGS_TTL_MS = 60_000;
+// // REFACTOR: Kurangi TTL klasemen I-League menjadi 20 detik + bypass saat forceRefresh agar perubahan klasemen pasca-laga langsung sinkron
+const ILEAGUE_STANDINGS_TTL_MS = 20_000;
 
 function formatOfficialClubDisplayName(rawName: string): string {
   const trimmed = rawName.replace(/\s+/g, ' ').trim();
@@ -1323,8 +1325,11 @@ function formatOfficialClubDisplayName(rawName: string): string {
  * Fetches live official 18-club BRI Super League 2026/2027 standings from operator PT LIB / I-League (https://www.ileague.id/table/index/BRI_SUPER_LEAGUE_2026-27).
  * Zero API key, 100% real-time accurate across ALL 18 clubs (fixes stale Pekan-10 calculation bugs).
  */
-export async function fetchOfficialILeagueStandings(): Promise<LeagueStandingRow[] | null> {
+export async function fetchOfficialILeagueStandings(
+  forceRefresh = false
+): Promise<LeagueStandingRow[] | null> {
   if (
+    !forceRefresh &&
     cachedILeagueStandings &&
     Date.now() - cachedILeagueStandings.timestamp < ILEAGUE_STANDINGS_TTL_MS
   ) {
@@ -1518,7 +1523,17 @@ export async function fetchOfficialILeagueMatchSummary(
     : 0;
   if (diffMin < -15) return null;
 
-  const weekNum = weekMatch[1];
+  const weekBase = parseInt(weekMatch[1], 10);
+  // // REFACTOR: Cek rentang pekan sekitar jadwal (termasuk week+1, week-1, week+2) karena pergeseran pekan tunda pada portal resmi I-League
+  const candidateWeeks = Array.from(
+    new Set(
+      [weekBase, weekBase + 1, weekBase - 1, weekBase + 2].filter((w) => w >= 1 && w <= 34)
+    )
+  );
+  const targetWibDateIso = parsedKickoff
+    ? new Date(parsedKickoff.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+    : null;
+
   const isPersibHome = targetFix.homeTeam.toLowerCase().includes('persib');
   const oppRaw = (isPersibHome ? targetFix.awayTeam : targetFix.homeTeam)
     .replace(/\s*\([^)]*\)/g, '')
@@ -1526,28 +1541,46 @@ export async function fetchOfficialILeagueMatchSummary(
   const oppToken = oppRaw.split(/\s+/)[0].toUpperCase();
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4500);
-    const listUrl = `https://www.ileague.id/fixtures/index/BRI_SUPER_LEAGUE_2026-27/${weekNum}/0`;
-    const listRes = await fetch(listUrl, {
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-    });
-    clearTimeout(timeout);
-    if (!listRes.ok) return null;
+    const pageHtmlList = await Promise.all(
+      candidateWeeks.map(async (wk) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4500);
+        try {
+          const listUrl = `https://www.ileague.id/fixtures/index/BRI_SUPER_LEAGUE_2026-27/${wk}/0`;
+          const listRes = await fetch(listUrl, {
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          });
+          clearTimeout(timeout);
+          return listRes.ok ? await listRes.text() : '';
+        } catch {
+          clearTimeout(timeout);
+          return '';
+        }
+      })
+    );
 
-    const listHtml = await listRes.text();
     const detailHrefRegex = /href="(https:\/\/www\.ileague\.id\/result\/detail\/BRI_SUPER_LEAGUE_2026-27\/[^"]+)"/gi;
     let detailUrl: string | null = null;
-    let m: RegExpExecArray | null;
-    while ((m = detailHrefRegex.exec(listHtml)) !== null) {
-      const candidate = m[1];
-      if (
-        candidate.toUpperCase().includes('PERSIB') &&
-        candidate.toUpperCase().includes(oppToken)
-      ) {
-        detailUrl = candidate;
+    for (const listHtml of pageHtmlList) {
+      if (!listHtml) continue;
+      detailHrefRegex.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = detailHrefRegex.exec(listHtml)) !== null) {
+        const candidate = m[1];
+        const upper = candidate.toUpperCase();
+        if (upper.includes('PERSIB') && upper.includes(oppToken)) {
+          if (targetWibDateIso && candidate.includes(targetWibDateIso)) {
+            detailUrl = candidate;
+            break;
+          }
+          if (!detailUrl) {
+            detailUrl = candidate;
+          }
+        }
+      }
+      if (detailUrl && (!targetWibDateIso || detailUrl.includes(targetWibDateIso))) {
         break;
       }
     }
@@ -1571,8 +1604,9 @@ export async function fetchOfficialILeagueMatchSummary(
       .replace(/&nbsp;/gi, ' ')
       .replace(/\s+/g, ' ');
 
-    // 1. Extract Score & FT/Live Status from header summary
-    const isFt = /\|\s*FT\s*\|\s*(\d{1,2})\s*:\s*(\d{1,2})\s*\|/i.exec(cleanText);
+    // 1. Extract Score & FT/Live Status from header summary (I-League memisahkan FT dan skor dengan beberapa pipe `| |`)
+    // // REFACTOR: Tangkap format `| FT | | | | 4 : 2 |` pada halaman detail I-League resmi
+    const isFt = /\|\s*FT\s*(?:\s*\|)+\s*(\d{1,2})\s*:\s*(\d{1,2})\s*\|/i.exec(cleanText);
     const anyScore = /\|\s*(\d{1,2})\s*:\s*(\d{1,2})\s*\|/.exec(
       cleanText.slice(Math.max(0, cleanText.indexOf('Match Summary')), Math.max(0, cleanText.indexOf('Match Summary')) + 600)
     );
@@ -1737,6 +1771,248 @@ export async function fetchOfficialILeagueMatchSummary(
   } catch {
     return null;
   }
+}
+
+// // REFACTOR: Kolektor otonom Groq GPT-OSS + browser_search untuk klasemen BRI Super League & statistik laga resmi jika portal primer kosong/tertinggal
+interface GroqWebStandingsCache {
+  rows: LeagueStandingRow[];
+  timestamp: number;
+}
+let cachedGroqWebStandings: GroqWebStandingsCache | null = null;
+const GROQ_WEB_STANDINGS_TTL_MS = 180_000;
+
+interface GroqWebStatsCacheEntry {
+  stats: MatchStatsSummary | null;
+  timestamp: number;
+  status: MatchFixture['status'];
+}
+const groqWebStatsCache = new Map<string, GroqWebStatsCacheEntry>();
+
+async function callGroqWebCollectorJson<T>(
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<T | null> {
+  if (!apiKey || apiKey.length <= 20 || apiKey.includes('placeholder')) return null;
+  const webModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+
+  for (const webModel of webModels) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 9000);
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: webModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          tools: [{ type: 'browser_search' }],
+          reasoning_effort: 'low',
+          temperature: 0.1,
+          max_tokens: 2400,
+        }),
+      });
+      clearTimeout(timeout);
+      if (!res.ok) continue;
+
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawText = json?.choices?.[0]?.message?.content?.trim();
+      if (!rawText) continue;
+      const objMatch = rawText.match(/\{[\s\S]*\}/);
+      if (!objMatch) continue;
+      return JSON.parse(objMatch[0]) as T;
+    } catch {
+      // Fallback ke model berikutnya bila rate-limit / timeout
+    }
+  }
+  return null;
+}
+
+interface GroqWebStandingRawRow {
+  team?: string;
+  played?: number;
+  won?: number;
+  drawn?: number;
+  lost?: number;
+  gf?: number;
+  ga?: number;
+  gd?: number;
+  points?: number;
+}
+
+export async function collectLiga1StandingsViaGroqWeb(
+  apiKey: string,
+  nowWibDateStr: string,
+  forceRefresh = false
+): Promise<LeagueStandingRow[] | null> {
+  if (
+    !forceRefresh &&
+    cachedGroqWebStandings &&
+    Date.now() - cachedGroqWebStandings.timestamp < GROQ_WEB_STANDINGS_TTL_MS
+  ) {
+    return cachedGroqWebStandings.rows;
+  }
+
+  const parsed = await callGroqWebCollectorJson<{ standings?: GroqWebStandingRawRow[] }>(
+    apiKey,
+    `Kamu adalah Groq Web Standings Collector resmi BRI Super League Indonesia musim 2026/2027.
+Gunakan alat browser_search untuk mencari klasemen terkini BRI Super League 2026/2027 per tanggal ${nowWibDateStr} dari situs resmi ileague.id/table/index/BRI_SUPER_LEAGUE_2026-27 atau Flashscore/Transfermarkt.
+Kembalikan HANYA JSON murni:
+{"standings":[{"team":"Nama Klub","played":13,"won":8,"drawn":1,"lost":4,"gf":26,"ga":16,"gd":10,"points":25}]}
+JANGAN mengarang angka jika hasil pencarian tidak menampilkan klasemen 2026/27.`,
+    `Ambil seluruh daftar klasemen 18 klub BRI Super League / Liga 1 Indonesia 2026/2027 terbaru hari ini (${nowWibDateStr}).`
+  );
+
+  if (!parsed?.standings || !Array.isArray(parsed.standings) || parsed.standings.length < 15) {
+    return null;
+  }
+
+  const built: LeagueStandingRow[] = [];
+  for (let i = 0; i < parsed.standings.length; i++) {
+    const raw = parsed.standings[i];
+    if (!raw?.team || typeof raw.played !== 'number' || typeof raw.points !== 'number') continue;
+    const displayTeam = formatOfficialClubDisplayName(raw.team);
+    const knownClub = BRI_LIGA_1_STANDINGS_2026_2027.find((b) =>
+      teamMatchesFixtureName(displayTeam, b.team)
+    );
+    const gf = typeof raw.gf === 'number' ? raw.gf : 0;
+    const ga = typeof raw.ga === 'number' ? raw.ga : 0;
+    built.push({
+      rank: i + 1,
+      team: displayTeam,
+      logoUrl:
+        knownClub?.logoUrl || 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
+      played: raw.played,
+      won: typeof raw.won === 'number' ? raw.won : 0,
+      drawn: typeof raw.drawn === 'number' ? raw.drawn : 0,
+      lost: typeof raw.lost === 'number' ? raw.lost : 0,
+      gf,
+      ga,
+      gd: typeof raw.gd === 'number' ? raw.gd : gf - ga,
+      points: raw.points,
+      isPersib: displayTeam.toLowerCase().includes('persib'),
+      form: knownClub?.form || (['W', 'D', 'W', 'D', 'W'] as Array<'W' | 'D' | 'L'>),
+    });
+  }
+
+  if (built.length < 15) return null;
+  built.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.gd !== a.gd) return b.gd - a.gd;
+    return b.gf - a.gf;
+  });
+  const ranked = built.map((item, idx) => ({ ...item, rank: idx + 1 }));
+  cachedGroqWebStandings = { rows: ranked, timestamp: Date.now() };
+  return ranked;
+}
+
+interface GroqWebMatchStatsResponse {
+  possession?: [number, number] | null;
+  totalShots?: [number, number] | null;
+  shotsOnTarget?: [number, number] | null;
+  passAccuracy?: [number, number] | null;
+  corners?: [number, number] | null;
+  fouls?: [number, number] | null;
+  yellowCards?: [number, number] | null;
+  redCards?: [number, number] | null;
+  saves?: [number, number] | null;
+}
+
+export async function collectMatchStatsViaGroqWeb(
+  targetFix: MatchFixture,
+  apiKey: string,
+  forceRefresh = false
+): Promise<MatchStatsSummary | null> {
+  const cached = groqWebStatsCache.get(targetFix.id);
+  const ttlMs = targetFix.status === 'LIVE' ? 45_000 : 6 * 3600 * 1000;
+  if (
+    !forceRefresh &&
+    cached &&
+    cached.status === targetFix.status &&
+    Date.now() - cached.timestamp < ttlMs
+  ) {
+    return cached.stats;
+  }
+
+  const parsed = await callGroqWebCollectorJson<GroqWebMatchStatsResponse>(
+    apiKey,
+    `Kamu adalah Groq Match Stats Collector resmi.
+Gunakan alat browser_search untuk mencari statistik pertandingan faktual dari FotMob, Sofascore, Flashscore, ileague.id, atau ESPN untuk laga:
+"${targetFix.homeTeam} vs ${targetFix.awayTeam}" (${targetFix.tournament}, ${targetFix.date}).
+ATURAN KETAT:
+- Indeks 0 = Tim Tuan Rumah (${targetFix.homeTeam}), Indeks 1 = Tim Tamu (${targetFix.awayTeam}).
+- Kembalikan HANYA JSON murni dengan kunci: possession, totalShots, shotsOnTarget, passAccuracy, corners, fouls, yellowCards, redCards, saves (masing-masing array [home, away] atau null).
+- JANGAN pernah mengarang angka 50-50 atau placeholder jika statistik pertandingan belum tersedia di web.`,
+    `Cari statistik lengkap pertandingan ${targetFix.homeTeam} vs ${targetFix.awayTeam} tanggal ${targetFix.date} (${targetFix.tournament}).`
+  );
+
+  const poss = parsed?.possession;
+  const onTarget = parsed?.shotsOnTarget;
+  const totalShots = parsed?.totalShots || onTarget;
+  const hasValidPoss =
+    Array.isArray(poss) &&
+    poss.length === 2 &&
+    Number.isFinite(Number(poss[0])) &&
+    Number.isFinite(Number(poss[1])) &&
+    Number(poss[0]) + Number(poss[1]) >= 98 &&
+    Number(poss[0]) + Number(poss[1]) <= 102;
+  const hasValidShots =
+    Array.isArray(onTarget) &&
+    onTarget.length === 2 &&
+    Number.isFinite(Number(onTarget[0])) &&
+    Number.isFinite(Number(onTarget[1]));
+
+  if (!hasValidPoss || !hasValidShots || !poss || !onTarget || !totalShots) {
+    groqWebStatsCache.set(targetFix.id, {
+      stats: null,
+      timestamp: Date.now(),
+      status: targetFix.status,
+    });
+    return null;
+  }
+
+  const normalizePair = (
+    pair: [number, number] | null | undefined,
+    fallback: [number, number] = [0, 0]
+  ): [number, number] =>
+    Array.isArray(pair) &&
+    pair.length === 2 &&
+    Number.isFinite(Number(pair[0])) &&
+    Number.isFinite(Number(pair[1]))
+      ? [Number(pair[0]), Number(pair[1])]
+      : fallback;
+
+  const built: MatchStatsSummary = {
+    possession: normalizePair(poss, [50, 50]),
+    totalShots: normalizePair(totalShots, [0, 0]),
+    shotsOnTarget: normalizePair(onTarget, [0, 0]),
+    passAccuracy: normalizePair(parsed?.passAccuracy, [0, 0]),
+    corners: normalizePair(parsed?.corners, [0, 0]),
+    fouls: normalizePair(parsed?.fouls, [0, 0]),
+    yellowCards: normalizePair(parsed?.yellowCards, [0, 0]),
+    redCards: normalizePair(parsed?.redCards, [0, 0]),
+    saves: normalizePair(parsed?.saves, [0, 0]),
+  };
+
+  if (isFakePlaceholderStats(built)) {
+    return null;
+  }
+
+  groqWebStatsCache.set(targetFix.id, {
+    stats: built,
+    timestamp: Date.now(),
+    status: targetFix.status,
+  });
+  return built;
 }
 
 interface YouTubeDiscoveredItem {
@@ -3908,7 +4184,8 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
     multiFeeds,
   ] = await Promise.all([
     fetchSerpApiLiveSports(initialHero, now, forceRefresh),
-    fetchOfficialILeagueStandings(),
+    // // REFACTOR: Teruskan forceRefresh ke I-League standings agar tombol refresh menembus cache 20s klasemen resmi
+    fetchOfficialILeagueStandings(forceRefresh),
     fetchOfficialILeagueMatchSummary(initialHero, now),
     fetchGoogleSearchAndReportContext(initialHero, VERIFIED_FIXTURES_2026_2027),
     fetchMultiCompetitionLiveFeeds(nowWib),
@@ -4549,6 +4826,19 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
 
   // 5b. Autonomous Official YouTube Highlight & Goal Clips Collector (runs even if Groq quota/key is offline, zero dummy fallback!)
   const ytCandidate = dynamicFixtures.find((f) => f.id === preHeroMatch.id);
+  // // REFACTOR: Jalankan AI Groq Web Stats Collector bila statistik laga LIVE/FINISHED belum terisi oleh I-League, FotMob, maupun artikel RSS
+  if (
+    ytCandidate &&
+    (ytCandidate.status === 'LIVE' || ytCandidate.status === 'FINISHED') &&
+    (!ytCandidate.statsSummary || isFakePlaceholderStats(ytCandidate.statsSummary)) &&
+    apiKey
+  ) {
+    const webStats = await collectMatchStatsViaGroqWeb(ytCandidate, apiKey, forceRefresh);
+    if (webStats) {
+      ytCandidate.statsSummary = webStats;
+      savePersistedFixturePatch(ytCandidate, 'Groq LPU Web Search Stats Collector');
+    }
+  }
   if (
     ytCandidate &&
     (ytCandidate.status === 'FINISHED' || ytCandidate.status === 'LIVE') &&
@@ -4604,17 +4894,30 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
   const aclLiveDeltas = buildDynamicStandingsDeltas(dynamicFixtures, 'acl2');
   const shopeeLiveDeltas = buildDynamicStandingsDeltas(dynamicFixtures, 'shopee_cup');
 
+  let effectiveOfficialStandings = officialILeagueStandings;
+  // // REFACTOR: Fallback otonom Groq Web Search 18 klub BRI Super League jika portal I-League sedang gagal/kosong
+  if ((!effectiveOfficialStandings || effectiveOfficialStandings.length < 15) && apiKey) {
+    const groqWebStandings = await collectLiga1StandingsViaGroqWeb(
+      apiKey,
+      nowWibDateStr,
+      forceRefresh
+    );
+    if (groqWebStandings && groqWebStandings.length >= 15) {
+      effectiveOfficialStandings = groqWebStandings;
+    }
+  }
+
   let calculatedStandings: LeagueStandingRow[];
-  if (officialILeagueStandings && officialILeagueStandings.length >= 15) {
-    // Prioritas 1: Tabel Klasemen Resmi Live 18 Klub langsung dari operator I-League PT LIB (anti-stale, anti-double-count!)
+  if (effectiveOfficialStandings && effectiveOfficialStandings.length >= 15) {
+    // Prioritas 1: Tabel Klasemen Resmi Live 18 Klub langsung dari operator I-League PT LIB atau Groq Web Collector (anti-stale, anti-double-count!)
     const activeLiveLiga1 = dynamicFixtures.filter(
       (f) => f.tournamentKey === 'liga1' && f.status === 'LIVE' && typeof f.homeScore === 'number' && typeof f.awayScore === 'number'
     );
     const liveOnlyDeltas = buildDynamicStandingsDeltas(activeLiveLiga1, 'liga1');
     calculatedStandings =
       liveOnlyDeltas.length > 0
-        ? computeSortedStandings(officialILeagueStandings, liveOnlyDeltas)
-        : officialILeagueStandings;
+        ? computeSortedStandings(effectiveOfficialStandings, liveOnlyDeltas)
+        : effectiveOfficialStandings;
   } else {
     calculatedStandings = computeSortedStandings(
       BRI_LIGA_1_STANDINGS_2026_2027,

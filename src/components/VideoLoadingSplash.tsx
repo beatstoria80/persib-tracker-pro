@@ -9,6 +9,8 @@ interface VideoLoadingSplashProps {
 }
 
 export const SPLASH_SESSION_KEY = 'persib_nav_from_player';
+// // REFACTOR: Flag sessionStorage per-tab + deteksi manual browser reload agar tarik-untuk-refresh di Android/Chrome tidak memutar ulang video pembuka
+export const SPLASH_SEEN_TAB_KEY = 'persib_splash_seen_tab_v1';
 
 let hasPlayedSplashInSpaSession = false;
 
@@ -17,6 +19,8 @@ export function markSplashSkippedForNavigation() {
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.setItem(SPLASH_SESSION_KEY, 'true');
+      // // REFACTOR: Tandai tab sudah pernah menampilkan pembuka saat navigasi internal
+      sessionStorage.setItem(SPLASH_SEEN_TAB_KEY, 'true');
     } catch {
       // Graceful fallback for sandboxed storage environments
     }
@@ -27,13 +31,29 @@ const emptySubscribe = () => () => {};
 const getClientMounted = () => true;
 const getServerMounted = () => false;
 
+function isManualBrowserReload(): boolean {
+  if (typeof window === 'undefined' || typeof performance === 'undefined') return false;
+  try {
+    const entries = performance.getEntriesByType('navigation');
+    const first = entries[0] as PerformanceNavigationTiming | undefined;
+    return first?.type === 'reload';
+  } catch {
+    return false;
+  }
+}
+
 export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
   const isMounted = useSyncExternalStore(emptySubscribe, getClientMounted, getServerMounted);
   const [alreadyShown] = useState<boolean>(() => {
     if (hasPlayedSplashInSpaSession) return true;
     if (typeof window === 'undefined') return false;
     try {
-      return sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true';
+      // // REFACTOR: Lewati opening video jika sudah pernah tampil di tab ini atau dipicu oleh manual reload / pull-to-refresh Android
+      if (isManualBrowserReload()) return true;
+      return (
+        sessionStorage.getItem(SPLASH_SESSION_KEY) === 'true' ||
+        sessionStorage.getItem(SPLASH_SEEN_TAB_KEY) === 'true'
+      );
     } catch {
       return false;
     }
@@ -49,8 +69,14 @@ export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
-  // Session storage cleanup & immediate finish callback when returning from another in-app page
+  // Session storage cleanup & persist tab seen marker so manual reload never replays video
   useEffect(() => {
+    try {
+      // // REFACTOR: Simpan marker tab-level tanpa menghapusnya pada mount agar pull-to-refresh tidak memicu splash ulang
+      sessionStorage.setItem(SPLASH_SEEN_TAB_KEY, 'true');
+    } catch {
+      // Graceful fallback for sandboxed storage environments
+    }
     if (!alreadyShown) return;
     hasPlayedSplashInSpaSession = true;
     try {
@@ -66,6 +92,12 @@ export function VideoLoadingSplash({ onFinish }: VideoLoadingSplashProps) {
   const handleDismiss = useCallback(() => {
     if (isFading) return;
     hasPlayedSplashInSpaSession = true;
+    try {
+      // // REFACTOR: Persist status selesai opening splash sebelum menyembunyikan overlay
+      sessionStorage.setItem(SPLASH_SEEN_TAB_KEY, 'true');
+    } catch {
+      // Graceful fallback
+    }
     setIsFading(true);
     if (onFinishRef.current) onFinishRef.current();
     setTimeout(() => {

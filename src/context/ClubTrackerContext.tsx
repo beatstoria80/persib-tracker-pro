@@ -241,8 +241,12 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
       const cleanVideoUrl = (u?: string): string | undefined =>
         u && !u.includes('/results?search_query=') ? u : undefined;
       const incomingHasNewYt = Boolean(fix.youtubeHighlightId && !saved?.youtubeHighlightId);
-      // // REFACTOR: Perbarui snapshot cache bila payload terbaru membawa statistik resmi (statsSummary) yang belum tersimpan
-      const incomingHasNewStats = Boolean(cleanFixStats && !cleanSavedStats);
+      // // REFACTOR: Perbarui snapshot cache bila payload terbaru membawa statistik resmi baru atau berubah saat laga live
+      const incomingHasNewStats = Boolean(
+        cleanFixStats &&
+          (!cleanSavedStats ||
+            JSON.stringify(cleanFixStats) !== JSON.stringify(cleanSavedStats))
+      );
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
@@ -519,14 +523,16 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
   const triggerGroqDataSync = useCallback(async () => {
     setIsGroqSyncing(true);
     try {
-      // Client reads strictly from centralized Edge CDN cache (never triggers uncached SerpApi/Groq crawl per user)
-      const res = await fetch('/api/groq-agent');
+      // // REFACTOR: Tombol refresh di header menembus cache Edge CDN (?refresh=1&t=...) sambil tetap dilindungi cooldown 10 detik di server
+      const res = await fetch(`/api/groq-agent?refresh=1&t=${Date.now()}`, {
+        cache: 'no-store',
+      });
       if (res.ok) {
         const json = await res.json();
         const payload = json?.data as GroqApiPayload | undefined;
         if (payload) {
           applyLivePayload(payload);
-          setSyncFeedback('Data seluruh 4 fitur (Klasemen, Jadwal, Skuad & Finansial) berhasil diperbarui real-time!');
+          setSyncFeedback('Sinkronisasi real-time (Skor Live, Statistik, Klasemen & Skuad) berhasil diperbarui!');
           setTimeout(() => setSyncFeedback(null), 3500);
         }
       }
@@ -589,12 +595,12 @@ export function ClubTrackerProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {});
 
-    // Trigger initial background fetch asynchronously & poll every 15s (aligned with CDN & server singleflight cache)
+    // // REFACTOR: Sinkronkan otomatis tiap 10 detik via Edge CDN agar gol live & klasemen tidak tertinggal
     const timeout = setTimeout(() => {
       syncBackground();
     }, 100);
 
-    const interval = setInterval(syncBackground, 15000);
+    const interval = setInterval(syncBackground, 10000);
 
     return () => {
       isSubscribed = false;

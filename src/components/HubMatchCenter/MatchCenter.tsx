@@ -3516,7 +3516,16 @@ export function MatchCenter() {
                     PERSIB Bandung
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
-                    Hanya terpaut 4 poin dari pemuncak klasemen (Dewa United 20 Poin)
+                    {(() => {
+                      // // REFACTOR: Hitung selisih poin pemuncak klasemen secara dinamis dari data klasemen terkini
+                      const leader = liga1Standings[0];
+                      if (!leader) return 'Update posisi klasemen resmi BRI Super League 2026/27.';
+                      if (persibStanding.rank === 1) {
+                        return 'Memimpin puncak klasemen sementara BRI Super League 2026/27!';
+                      }
+                      const pointGap = Math.max(0, leader.points - persibStanding.points);
+                      return `Terpaut ${pointGap} poin dari pemuncak klasemen (${leader.team} ${leader.points} Poin)`;
+                    })()}
                   </p>
                 </div>
                 <div className="text-right font-mono">

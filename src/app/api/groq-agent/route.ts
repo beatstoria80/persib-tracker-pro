@@ -17,9 +17,17 @@ export async function GET(request: Request) {
     const isAuthorizedInternal =
       (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) ||
       (!cronSecret && process.env.NODE_ENV !== 'production');
-    const forceRefresh = Boolean(wantsRefresh && isAuthorizedInternal);
+    // // REFACTOR: Izinkan ?refresh=1 dari tombol refresh header maupun cron internal (dilindungi server cooldown & singleflight)
+    const forceRefresh = Boolean(wantsRefresh || isAuthorizedInternal);
 
     const liveData = await supplyLiveClubData({ forceRefresh });
+    // // REFACTOR: Kurangi Cache-Control Edge CDN saat laga LIVE (s-maxage=5s) & bypass total saat manual refresh
+    const cacheHeader = wantsRefresh
+      ? 'private, no-cache, no-store, max-age=0'
+      : liveData.liveMatch.isLive
+      ? 'public, s-maxage=5, stale-while-revalidate=8'
+      : 'public, s-maxage=15, stale-while-revalidate=20';
+
     return NextResponse.json(
       {
         success: true,
@@ -28,9 +36,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          'Cache-Control': forceRefresh
-            ? 'private, no-cache, no-store, max-age=0'
-            : 'public, s-maxage=15, stale-while-revalidate=30',
+          'Cache-Control': cacheHeader,
         },
       }
     );
