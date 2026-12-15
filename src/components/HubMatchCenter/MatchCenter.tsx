@@ -339,7 +339,6 @@ export function MatchCenter() {
     topScorers,
     videoPopupConfig,
     setActiveGoalVideo,
-    setIsVideoPopupSettingsOpen,
   } = useClubTracker();
   const isPro = mode === 'pro';
   const activeTopScorers = topScorers || TOP_SCORERS_2026_2027;
@@ -355,8 +354,9 @@ export function MatchCenter() {
   const [isScheduleMinimized, setIsScheduleMinimized] = useState<boolean>(true);
   const [scheduleViewDensity, setScheduleViewDensity] = useState<'compact' | 'full'>('full');
   const [isStandingsMinimized, setIsStandingsMinimized] = useState<boolean>(true);
-  // REFACTOR: AAA-grade expanded match center tabs with opponent squad, tactical duels, spatial pitch, and momentum
+  // REFACTOR: AAA-grade expanded match center tabs with minimalist chronological timeline filter (all/goal/card/sub)
   const [heroDetailTab, setHeroDetailTab] = useState<'events' | 'lineups' | 'duels' | 'pitch' | 'stats' | 'highlights'>('events');
+  const [timelineFilter, setTimelineFilter] = useState<'all' | 'goal' | 'card' | 'sub'>('all');
   const [selectedClubForIntel, setSelectedClubForIntel] = useState<string | null>(null);
   const [selectedMomentumIdx, setSelectedMomentumIdx] = useState<number | null>(null);
   const [heroLineupFilter, setHeroLineupFilter] = useState<'all' | 'persib' | 'opponent'>('all');
@@ -436,7 +436,6 @@ export function MatchCenter() {
         ? 'mp4'
         : 'youtube';
 
-    setIsVideoPopupSettingsOpen(false);
     setActiveGoalVideo({
       title: `Gol ${event.player} (${event.minute})`,
       videoType: preferredVideoType,
@@ -468,7 +467,6 @@ export function MatchCenter() {
       ? `https://www.youtube.com/watch?v=${resolvedYtId}`
       : safeHighlightUrl;
 
-    setIsVideoPopupSettingsOpen(false);
     setActiveGoalVideo({
       title: `Highlight: ${fixture.homeTeam} vs ${fixture.awayTeam}`,
       videoType: 'youtube',
@@ -1137,46 +1135,25 @@ export function MatchCenter() {
                             }`}
                           >
                             <div className="space-y-1 text-left min-w-0">
+                              {/* // REFACTOR: Hilangkan tombol Video pada card skor header karena tombol video sudah tersedia pada kartu Video Gol & Highlight Laga */}
                               {homeEvents.map((ev, idx) => (
-                                <div key={idx} className="flex items-center gap-1.5 font-semibold leading-tight">
-                                  <span>{ev.type === 'goal' ? '⚽' : '🟥'}</span>
+                                <div key={idx} className="flex items-center gap-1.5 font-semibold leading-tight min-w-0">
+                                  <span className="shrink-0">{ev.type === 'goal' ? '⚽' : '🟥'}</span>
                                   <span className="truncate">{ev.player}</span>
                                   <span className="font-mono text-[9.5px] text-blue-600 dark:text-cyan-400 font-bold shrink-0">
                                     {ev.minute}
                                   </span>
-                                  {ev.type === 'goal' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenGoalVideo(ev, currentFixture)}
-                                      title={`Tonton video gol ${ev.player}`}
-                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all active:scale-90 cursor-pointer shrink-0"
-                                    >
-                                      <Play className="w-2.5 h-2.5 fill-current" />
-                                      <span>Video</span>
-                                    </button>
-                                  )}
                                 </div>
                               ))}
                             </div>
-                            <div className="space-y-1 text-right">
+                            <div className="space-y-1 text-right min-w-0">
                               {awayEvents.map((ev, idx) => (
-                                <div key={idx} className="flex items-center justify-end gap-1.5 font-semibold leading-tight">
-                                  {ev.type === 'goal' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenGoalVideo(ev, currentFixture)}
-                                      title={`Tonton video gol ${ev.player}`}
-                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all active:scale-90 cursor-pointer shrink-0"
-                                    >
-                                      <Play className="w-2.5 h-2.5 fill-current" />
-                                      <span>Video</span>
-                                    </button>
-                                  )}
+                                <div key={idx} className="flex items-center justify-end gap-1.5 font-semibold leading-tight min-w-0">
                                   <span className="font-mono text-[9.5px] text-rose-500 font-bold shrink-0">
                                     {ev.minute}
                                   </span>
                                   <span className="truncate">{ev.player}</span>
-                                  <span>{ev.type === 'goal' ? '⚽' : '🟥'}</span>
+                                  <span className="shrink-0">{ev.type === 'goal' ? '⚽' : '🟥'}</span>
                                 </div>
                               ))}
                             </div>
@@ -1189,25 +1166,9 @@ export function MatchCenter() {
                           >
                             {generalGoalEvents.map((ev, idx) => (
                               <div key={idx} className="flex items-center gap-1.5 font-semibold text-xs leading-tight">
-                                <span>{ev.type === 'goal' ? '⚽' : '🟨'}</span>
-                                <span className="font-mono text-[9.5px] text-blue-500 font-bold">{ev.minute}</span>
+                                <span className="shrink-0">{ev.type === 'goal' ? '⚽' : '🟨'}</span>
+                                <span className="font-mono text-[9.5px] text-blue-500 font-bold shrink-0">{ev.minute}</span>
                                 <span className="truncate flex-1">{ev.text}</span>
-                                {ev.type === 'goal' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleOpenGoalVideo(
-                                        { player: ev.text.replace(/GOOOL.*?!/i, '').trim(), minute: ev.minute, type: 'goal' },
-                                        currentFixture
-                                      )
-                                    }
-                                    title="Tonton video gol di pop-up"
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8.5px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white transition-all active:scale-90 cursor-pointer shrink-0"
-                                  >
-                                    <Play className="w-2.5 h-2.5 fill-current" />
-                                    <span>Video</span>
-                                  </button>
-                                )}
                               </div>
                             ))}
                           </div>
@@ -1458,7 +1419,7 @@ export function MatchCenter() {
                         : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <span>⚽ Gol & Kartu</span>
+                    <span>⚽ Gol, Kartu & Sub</span>
                   </button>
                   <button
                     type="button"
@@ -1517,213 +1478,252 @@ export function MatchCenter() {
                   </button>
                 </div>
 
-                {/* Tab 1: Detailed Match Events (Gol, Assist, Kartu Merah, Kartu Kuning) with Verified Player & Assist Avatars */}
+                {/* // REFACTOR: Konsep UI/UX minimalis gaya timeline vertikal yang responsif untuk HP (Gol, Kartu, & Pergantian Pemain kedua klub tanpa tombol video yang memadati card) */}
                 {heroDetailTab === 'events' && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {currentFixture.detailedEvents && currentFixture.detailedEvents.length > 0 ? (
-                      currentFixture.detailedEvents.map((ev, idx) => {
-                        const matchedPersib = players.find(
-                          (p) =>
-                            ev.player.toLowerCase().includes(p.name.toLowerCase()) ||
-                            p.name.toLowerCase().includes(ev.player.toLowerCase())
-                        );
-                        const matchedOpp = opponentSquadData.startingXI
-                          .concat(opponentSquadData.substitutes)
-                          .find(
-                            (op) =>
-                              ev.player.toLowerCase().includes(op.name.toLowerCase()) ||
-                              op.name.toLowerCase().includes(ev.player.toLowerCase())
-                          );
-                        const targetPlayerObj: Player | null = matchedPersib
-                          ? matchedPersib
-                          : matchedOpp
-                          ? convertOpponentPlayerToPlayer(matchedOpp, opponentTeamName)
-                          : null;
+                      <>
+                        {/* Minimalist Timeline Filter Pills */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {(
+                            [
+                              { id: 'all', label: `Semua (${currentFixture.detailedEvents.length})` },
+                              {
+                                id: 'goal',
+                                label: `⚽ Gol (${currentFixture.detailedEvents.filter((e) => e.type === 'goal').length})`,
+                              },
+                              {
+                                id: 'card',
+                                label: `🟨 Kartu (${currentFixture.detailedEvents.filter((e) => e.type === 'yellow_card' || e.type === 'red_card').length})`,
+                              },
+                              {
+                                id: 'sub',
+                                label: `🔁 Pergantian (${currentFixture.detailedEvents.filter((e) => e.type === 'sub').length})`,
+                              },
+                            ] as const
+                          ).map((pill) => (
+                            <button
+                              key={pill.id}
+                              type="button"
+                              onClick={() => setTimelineFilter(pill.id)}
+                              className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
+                                timelineFilter === pill.id
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                  : isPro
+                                  ? 'bg-slate-900/70 text-slate-300 border-slate-800 hover:border-slate-700'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {pill.label}
+                            </button>
+                          ))}
+                        </div>
 
-                        const matchedAssistPersib = ev.assistBy
-                          ? players.find(
-                              (p) =>
-                                ev.assistBy?.toLowerCase().includes(p.name.toLowerCase()) ||
-                                p.name.toLowerCase().includes(ev.assistBy?.toLowerCase() || '')
-                            )
-                          : null;
-                        const matchedAssistOpp = ev.assistBy
-                          ? opponentSquadData.startingXI
-                              .concat(opponentSquadData.substitutes)
-                              .find(
-                                (op) =>
-                                  ev.assistBy?.toLowerCase().includes(op.name.toLowerCase()) ||
-                                  op.name.toLowerCase().includes(ev.assistBy?.toLowerCase() || '')
+                        {/* Vertical Minimalist Timeline Rail */}
+                        <div
+                          className={`relative pl-4 sm:pl-5 ml-2 border-l-2 space-y-2 ${
+                            isPro ? 'border-slate-800' : 'border-slate-200'
+                          }`}
+                        >
+                          {currentFixture.detailedEvents
+                            .filter((ev) => {
+                              if (timelineFilter === 'all') return true;
+                              if (timelineFilter === 'goal') return ev.type === 'goal';
+                              if (timelineFilter === 'card') {
+                                return ev.type === 'yellow_card' || ev.type === 'red_card';
+                              }
+                              return ev.type === 'sub';
+                            })
+                            .map((ev, idx) => {
+                              const matchedPersib = players.find(
+                                (p) =>
+                                  ev.player.toLowerCase().includes(p.name.toLowerCase()) ||
+                                  p.name.toLowerCase().includes(ev.player.toLowerCase())
+                              );
+                              const matchedOpp = opponentSquadData.startingXI
+                                .concat(opponentSquadData.substitutes)
+                                .find(
+                                  (op) =>
+                                    ev.player.toLowerCase().includes(op.name.toLowerCase()) ||
+                                    op.name.toLowerCase().includes(ev.player.toLowerCase())
+                                );
+                              const targetPlayerObj: Player | null = matchedPersib
+                                ? matchedPersib
+                                : matchedOpp
+                                ? convertOpponentPlayerToPlayer(matchedOpp, opponentTeamName)
+                                : null;
+
+                              const isPersibEvent =
+                                (ev.team === 'home' && isPersibHome) ||
+                                (ev.team === 'away' && !isPersibHome);
+                              const clubShortLabel = (
+                                ev.team === 'home' ? currentFixture.homeTeam : currentFixture.awayTeam
                               )
-                          : null;
-                        const assistPlayerObj: Player | null = matchedAssistPersib
-                          ? matchedAssistPersib
-                          : matchedAssistOpp
-                          ? convertOpponentPlayerToPlayer(matchedAssistOpp, opponentTeamName)
-                          : null;
+                                .replace(/\s*\([^)]*\)/g, '')
+                                .trim();
+                              const subOutDisplay =
+                                ev.subOut ||
+                                (ev.detail && /menggantikan\s+/i.test(ev.detail)
+                                  ? ev.detail.replace(/^.*?menggantikan\s+/i, '').trim()
+                                  : undefined);
 
-                        return (
+                              return (
+                                <div key={idx} className="relative">
+                                  {/* Timeline Rail Node */}
+                                  <span
+                                    className={`absolute -left-[22px] sm:-left-[26px] top-3 w-3 h-3 rounded-full ring-2 ${
+                                      isPro ? 'ring-[#0E1118]' : 'ring-white'
+                                    } ${
+                                      ev.type === 'goal'
+                                        ? 'bg-emerald-500'
+                                        : ev.type === 'red_card'
+                                        ? 'bg-red-500'
+                                        : ev.type === 'yellow_card'
+                                        ? 'bg-amber-400'
+                                        : 'bg-blue-500'
+                                    }`}
+                                  />
+
+                                  <div
+                                    onClick={() => {
+                                      if (targetPlayerObj) setSelectedPlayer(targetPlayerObj);
+                                    }}
+                                    className={`p-2.5 sm:p-3 rounded-2xl border transition-all ${
+                                      targetPlayerObj ? 'cursor-pointer active:scale-[0.99]' : ''
+                                    } ${
+                                      isPro
+                                        ? 'bg-slate-900/60 border-slate-800/90 text-slate-100 hover:border-cyan-500/40'
+                                        : 'bg-white border-slate-200/90 text-slate-900 shadow-2xs hover:border-blue-300'
+                                    }`}
+                                  >
+                                    {/* Top Meta Row: Minute + Club Tag + Event Type Badge */}
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-mono font-black text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 shrink-0">
+                                          {ev.minute}
+                                        </span>
+                                        <span
+                                          className={`text-[9.5px] font-extrabold truncate px-1.5 py-0.5 rounded-md ${
+                                            isPersibEvent
+                                              ? 'bg-blue-500/15 text-blue-700 dark:text-cyan-300'
+                                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                          }`}
+                                        >
+                                          {clubShortLabel}
+                                        </span>
+                                      </div>
+
+                                      <span
+                                        className={`text-[8.5px] font-mono font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${
+                                          ev.type === 'goal'
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            : ev.type === 'red_card'
+                                            ? 'bg-red-500/15 text-red-600 dark:text-red-300'
+                                            : ev.type === 'yellow_card'
+                                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                                            : 'bg-blue-500/15 text-blue-700 dark:text-cyan-300'
+                                        }`}
+                                      >
+                                        {ev.type === 'goal'
+                                          ? '⚽ GOL'
+                                          : ev.type === 'red_card'
+                                          ? '🟥 MERAH'
+                                          : ev.type === 'yellow_card'
+                                          ? '🟨 KUNING'
+                                          : '🔁 PERGANTIAN'}
+                                      </span>
+                                    </div>
+
+                                    {/* Content Row */}
+                                    {ev.type === 'sub' ? (
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="shrink-0">
+                                          <PlayerAvatar
+                                            name={targetPlayerObj ? targetPlayerObj.name : ev.player}
+                                            avatarUrl={targetPlayerObj?.avatarUrl}
+                                            number={targetPlayerObj?.number}
+                                            size="xs"
+                                          />
+                                        </div>
+                                        <div className="flex-1 min-w-0 space-y-0.5 text-[11px]">
+                                          <div className="flex items-center gap-1 min-w-0">
+                                            <span className="text-emerald-600 dark:text-emerald-400 font-black text-[10px] shrink-0">
+                                              ▲ Masuk:
+                                            </span>
+                                            <span className="font-black truncate">{ev.player}</span>
+                                          </div>
+                                          {subOutDisplay && (
+                                            <div className="flex items-center gap-1 min-w-0 text-slate-500 dark:text-slate-400">
+                                              <span className="text-rose-500 dark:text-rose-400 font-bold text-[10px] shrink-0">
+                                                ▼ Keluar:
+                                              </span>
+                                              <span className="font-semibold truncate">{subOutDisplay}</span>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="shrink-0">
+                                          <PlayerAvatar
+                                            name={targetPlayerObj ? targetPlayerObj.name : ev.player}
+                                            avatarUrl={targetPlayerObj?.avatarUrl}
+                                            number={targetPlayerObj?.number}
+                                            size="xs"
+                                          />
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="font-black text-xs leading-tight truncate">
+                                              {ev.player}
+                                            </span>
+                                            {targetPlayerObj && (
+                                              <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold shrink-0">
+                                                #{targetPlayerObj.number}
+                                              </span>
+                                            )}
+                                          </div>
+                                          {ev.assistBy && (
+                                            <p className="text-[10px] text-blue-600 dark:text-cyan-400 font-bold mt-0.5 truncate">
+                                              👟 Assist: {ev.assistBy}
+                                            </p>
+                                          )}
+                                          {!ev.assistBy && ev.detail && (
+                                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                              {ev.detail}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      </>
+                    ) : currentFixture.events && currentFixture.events.length > 0 ? (
+                      <div
+                        className={`relative pl-4 ml-2 border-l-2 space-y-2 ${
+                          isPro ? 'border-slate-800' : 'border-slate-200'
+                        }`}
+                      >
+                        {currentFixture.events.map((ev, idx) => (
                           <div
                             key={idx}
-                            onClick={() => {
-                              if (targetPlayerObj) setSelectedPlayer(targetPlayerObj);
-                            }}
-                            className={`p-2.5 rounded-2xl border flex items-start gap-2.5 transition-all ${
-                              targetPlayerObj ? 'cursor-pointer active:scale-[0.99]' : ''
-                            } ${
-                              ev.type === 'goal'
-                                ? isPro
-                                  ? 'bg-blue-950/40 border-blue-800/80 text-white hover:border-cyan-400/50'
-                                  : 'bg-blue-50/80 border-blue-200 text-blue-950 hover:border-blue-400'
-                                : ev.type === 'red_card'
-                                ? isPro
-                                  ? 'bg-red-950/30 border-red-800/60 text-red-200'
-                                  : 'bg-red-50 border-red-200 text-red-950'
-                                : ev.type === 'yellow_card'
-                                ? isPro
-                                  ? 'bg-amber-950/20 border-amber-800/50 text-amber-200'
-                                  : 'bg-amber-50/70 border-amber-200 text-amber-950'
-                                : isPro
-                                ? 'bg-slate-900/40 border-slate-800 text-slate-300'
-                                : 'bg-slate-50 border-slate-200 text-slate-800'
+                            className={`flex items-start gap-2 text-xs p-2.5 rounded-2xl border ${
+                              isPro
+                                ? 'bg-slate-900/60 border-slate-800 text-slate-200'
+                                : 'bg-white border-slate-200 text-slate-800 shadow-2xs'
                             }`}
                           >
-                            {/* Minute Badge */}
-                            <span className="font-mono font-black text-[10px] px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-800 shrink-0 text-slate-800 dark:text-slate-200">
+                            <span className="font-mono font-black text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 shrink-0">
                               {ev.minute}
                             </span>
-
-                            {/* Verified Player Photo Avatar */}
-                            <div className="shrink-0">
-                              <PlayerAvatar
-                                name={targetPlayerObj ? targetPlayerObj.name : ev.player}
-                                avatarUrl={targetPlayerObj?.avatarUrl}
-                                number={targetPlayerObj?.number}
-                                size="sm"
-                              />
-                            </div>
-
-                            {/* Event Icon */}
-                            <span className="text-base shrink-0 leading-none mt-0.5">
-                              {ev.type === 'goal' && '⚽'}
-                              {ev.type === 'yellow_card' && '🟨'}
-                              {ev.type === 'red_card' && '🟥'}
-                              {ev.type === 'sub' && '🔁'}
-                            </span>
-
-                            {/* Event Description & Player Info */}
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-black text-xs leading-tight">
-                                  {ev.player}
-                                </span>
-                                {targetPlayerObj && (
-                                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
-                                    #{targetPlayerObj.number} {targetPlayerObj.position}
-                                  </span>
-                                )}
-                                {ev.type === 'goal' && (
-                                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500 text-white font-bold uppercase">
-                                    GOL
-                                  </span>
-                                )}
-                                {ev.type === 'red_card' && (
-                                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-red-600 text-white font-bold uppercase">
-                                    KARTU MERAH
-                                  </span>
-                                )}
-                                {ev.type === 'yellow_card' && (
-                                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 font-bold uppercase">
-                                    KARTU KUNING
-                                  </span>
-                                )}
-                              </div>
-
-                              {ev.assistBy && (
-                                <div
-                                  onClick={(e) => {
-                                    if (assistPlayerObj) {
-                                      e.stopPropagation();
-                                      setSelectedPlayer(assistPlayerObj);
-                                    }
-                                  }}
-                                  className="text-[10px] text-blue-600 dark:text-cyan-400 font-bold mt-1 flex items-center gap-1.5"
-                                >
-                                  <div className="shrink-0">
-                                    <PlayerAvatar
-                                      name={assistPlayerObj ? assistPlayerObj.name : ev.assistBy}
-                                      avatarUrl={assistPlayerObj?.avatarUrl}
-                                      number={assistPlayerObj?.number}
-                                      size="xs"
-                                    />
-                                  </div>
-                                  <span>👟 Assist:</span>
-                                  <span className="underline decoration-blue-400/50 hover:text-blue-500">
-                                    {ev.assistBy}
-                                  </span>
-                                </div>
-                              )}
-
-                              {ev.detail && (
-                                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                                  {ev.detail}
-                                </p>
-                              )}
-
-                              {ev.type === 'goal' && (
-                                <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 flex items-center gap-2 flex-wrap">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenGoalVideo(ev, currentFixture);
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10.5px] font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-95 cursor-pointer"
-                                  >
-                                    <Play className="w-3 h-3 fill-current" />
-                                    <span>Tonton Video Gol ({ev.minute})</span>
-                                  </button>
-                                  {currentFixture.videoHighlightUrl && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenMatchHighlight(currentFixture);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all active:scale-95 cursor-pointer"
-                                    >
-                                      <Film className="w-2.5 h-2.5" />
-                                      <span>Highlight Penuh</span>
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                            <span className="flex-1 leading-snug">{ev.text}</span>
                           </div>
-                        );
-                      })
-                    ) : currentFixture.events && currentFixture.events.length > 0 ? (
-                      currentFixture.events.map((ev, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-start gap-2.5 text-xs p-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                        >
-                          <span className="font-mono font-black text-[11px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 shrink-0">
-                            {ev.minute}
-                          </span>
-                          <span className="flex-1 leading-snug">{ev.text}</span>
-                          {ev.type === 'goal' && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenGoalVideo({ player: ev.text.replace(/GOOOL.*?!/i, '').trim(), minute: ev.minute, type: 'goal' }, currentFixture)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                            >
-                              <Play className="w-2.5 h-2.5 fill-current" />
-                              <span>Video</span>
-                            </button>
-                          )}
-                        </div>
-                      ))
+                        ))}
+                      </div>
                     ) : currentFixture.highlights && currentFixture.highlights.length > 0 && currentFixture.status !== 'SCHEDULED' ? (
                       <div className="space-y-2">
                         {currentFixture.highlights.map((hl, idx) => (

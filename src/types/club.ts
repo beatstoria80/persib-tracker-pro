@@ -108,6 +108,8 @@ export interface MatchEventItem {
   type: 'goal' | 'yellow_card' | 'red_card' | 'sub' | 'chance';
   team: 'home' | 'away';
   player: string;
+  // // REFACTOR: Dukung nama pemain keluar pada event pergantian pemain (type === 'sub')
+  subOut?: string;
   assistBy?: string;
   detail?: string;
   videoUrl?: string;

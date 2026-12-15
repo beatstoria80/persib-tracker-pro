@@ -267,13 +267,21 @@ function fixtureNeedsHydration(f: MatchFixture): boolean {
       (f.videoHighlightUrl && !f.videoHighlightUrl.includes('/results?search_query='))
   );
   const missingOfficialYoutube = f.status === 'FINISHED' && !hasRealYoutube;
+  const parsedDate = parseIndonesianFixtureDate(f.date, f.time);
+  const diffMin = parsedDate ? Math.floor((Date.now() - parsedDate.getTime()) / 60000) : 99999;
+  const missingRecentSubs =
+    f.status === 'FINISHED' &&
+    diffMin >= 120 &&
+    diffMin <= 2880 &&
+    !(f.detailedEvents || []).some((e) => e.type === 'sub');
   return (
     f.status !== 'FINISHED' ||
     missingScore ||
     missingDetails ||
     incompleteGoals ||
     missingOfficialLiga1Stats ||
-    missingOfficialYoutube
+    missingOfficialYoutube ||
+    missingRecentSubs
   );
 }
 
@@ -464,6 +472,11 @@ interface FotMobStatGroup {
   stats?: FotMobStatItem[];
 }
 
+interface FotMobSwapPlayer {
+  name?: string | null;
+  id?: string | null;
+}
+
 interface FotMobRawEvent {
   type?: string;
   time?: number;
@@ -474,6 +487,8 @@ interface FotMobRawEvent {
   assistInput?: string | null;
   card?: string | null;
   ownGoal?: boolean | null;
+  injuredPlayerOut?: boolean | null;
+  swap?: Array<FotMobSwapPlayer | null> | null;
 }
 
 interface FotMobNextDataPayload {
@@ -687,7 +702,7 @@ function parseFotMobNextData(
       }
     }
 
-    // Parse match events (Goals, Assists, Yellow/Red Cards)
+    // Parse match events (Goals, Assists, Yellow/Red Cards, & Substitutions for both teams)
     const detailedEvents: MatchEventItem[] = [];
     const timelineEvents: NonNullable<MatchFixture['events']> = [];
     const scorers: string[] = [];
@@ -695,13 +710,40 @@ function parseFotMobNextData(
     if (Array.isArray(rawEvents)) {
       for (const ev of rawEvents) {
         if (typeof ev.isHome !== 'boolean') continue;
-        const playerName = (ev.nameStr || ev.player?.name || '').trim();
-        if (!playerName) continue;
         const minuteClean = String(ev.timeStr ?? ev.time ?? '')
           .replace(/\s+/g, '')
           .trim();
         const minuteDisplay = minuteClean ? `${minuteClean}'` : 'LIVE';
         const teamSide: 'home' | 'away' = (isSwapped ? !ev.isHome : ev.isHome) ? 'home' : 'away';
+
+        // // REFACTOR: Ekstrak pergantian pemain resmi (swap[0] Masuk, swap[1] Keluar) untuk kedua klub
+        if (ev.type === 'Substitution' && Array.isArray(ev.swap) && ev.swap.length >= 2) {
+          const playerIn = (ev.swap[0]?.name || '').trim();
+          const playerOut = (ev.swap[1]?.name || '').trim();
+          if (playerIn) {
+            detailedEvents.push({
+              minute: minuteDisplay,
+              type: 'sub',
+              team: teamSide,
+              player: playerIn,
+              subOut: playerOut || undefined,
+              detail: playerOut
+                ? `Masuk menggantikan ${playerOut}${ev.injuredPlayerOut ? ' (Cedera)' : ''}`
+                : 'Pergantian Pemain',
+            });
+            timelineEvents.push({
+              minute: minuteDisplay,
+              type: 'sub',
+              text: playerOut
+                ? `Pergantian (${minuteDisplay}): ${playerIn} masuk menggantikan ${playerOut}.`
+                : `Pergantian (${minuteDisplay}): ${playerIn} masuk.`,
+            });
+          }
+          continue;
+        }
+
+        const playerName = (ev.nameStr || ev.player?.name || '').trim();
+        if (!playerName) continue;
 
         if (ev.type === 'Goal') {
           const assistClean = ev.assistInput?.trim() || undefined;
@@ -742,6 +784,12 @@ function parseFotMobNextData(
         }
       }
     }
+
+    const parseMinSort = (m: string): number => {
+      const mt = m.match(/(\d{1,3})(?:\+(\d{1,2}))?/);
+      return mt ? parseInt(mt[1], 10) * 100 + (mt[2] ? parseInt(mt[2], 10) : 0) : 99999;
+    };
+    detailedEvents.sort((a, b) => parseMinSort(a.minute) - parseMinSort(b.minute));
 
     return {
       matched: true,
@@ -865,7 +913,8 @@ async function fetchOfficialMatchPageLiveData(
               };
             }
 
-            if (/^(played|fulltime|ft|finished|final|ended)$/i.test(matchStatusRaw) || (hasScores && diffMinutes >= 95)) {
+            // // REFACTOR: Jangan pernah paksa FINISHED hanya berdasar elapsed 95 menit; ikuti status resmi operator
+            if (/^(played|fulltime|ft|finished|final|ended)$/i.test(matchStatusRaw)) {
               return {
                 matched: true,
                 status: 'FINISHED',
@@ -908,10 +957,10 @@ export async function fetchSerpApiLiveSports(
     : 0;
   const isToday = isFixtureTodayWib(heroMatch.date, nowDate);
   const isActiveMatchWindow =
-    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -10 && diffMinutes <= 180);
+    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -15 && diffMinutes <= 220);
   // // REFACTOR: Izinkan pemulihan 1x untuk laga 1-7 hari terakhir yang belum terhidrasi lengkap agar cold-start pasca laga otomatis sinkron
   const needsRecentPostMatchHydration =
-    diffMinutes > 180 && diffMinutes <= 10080 && fixtureNeedsHydration(heroMatch);
+    diffMinutes > 220 && diffMinutes <= 10080 && fixtureNeedsHydration(heroMatch);
 
   if (!isActiveMatchWindow && !needsRecentPostMatchHydration) {
     return null;
@@ -1089,9 +1138,9 @@ export async function fetchSerpApiLiveSports(
       statusSourceObj?.live === true ||
       /\b(live|sedang berlangsung|babak\s*[12]|ht|half\s*time|jeda)\b/i.test(statusRaw) ||
       /\b\d{1,2}(?:\+\d{1,2})?'/.test(statusRaw);
+    // // REFACTOR: Hapus asumsi selesai di menit ke-95; status FINISHED hanya bila feed Google/FotMob eksplisit menyatakan FT/Selesai tanpa sinyal LIVE
     const isFinishedSignal =
-      /\b(ft|full[\s-]?time|final|selesai|berakhir)\b/i.test(statusRaw) ||
-      (hasScores && diffMinutes >= 95 && !isLiveSignal);
+      /\b(ft|full[\s-]?time|final|selesai|berakhir)\b/i.test(statusRaw) && !isLiveSignal;
 
     let status: MatchFixture['status'] = heroMatch.status;
     let liveMinute: string | undefined;
@@ -1532,7 +1581,8 @@ export async function fetchOfficialILeagueMatchSummary(
 
     const homeScore = parseInt(scoreMatch[1], 10);
     const awayScore = parseInt(scoreMatch[2], 10);
-    const status: MatchFixture['status'] = isFt || diffMin >= 115 ? 'FINISHED' : 'LIVE';
+    // // REFACTOR: Status FINISHED I-League wajib menunggu penanda resmi | FT | tanpa memaksa selesai di 115 menit saat laga masih berlanjut (stoppage/time-out)
+    const status: MatchFixture['status'] = isFt ? 'FINISHED' : 'LIVE';
 
     // 2. Extract Official <li> Statistics (Penguasaan bola %, Tembakan ke gawang, Total tembakan, Umpan, Sudut, Pelanggaran, Kartu)
     const statsMap = new Map<string, [number, number]>();
@@ -2984,11 +3034,11 @@ export function verifyAndHealAllFixtures(
     }
 
     // 5. Deteksi Penundaan Kick-Off Lapangan Secara Generik (Hanya untuk laga hari ini, jangan menimpa laga lampau & abaikan frasa non-jadwal seperti "tertunda lolos")
-    const isPastDate = parsedDate && !isToday && parsedDate.getTime() < nowDate.getTime() - 3600 * 1000 * 3;
+    const isPastDate = parsedDate && !isToday && parsedDate.getTime() < nowDate.getTime() - 3600 * 1000 * 5;
     // // REFACTOR: Perketat deteksi penundaan hanya pada konteks penundaan pertandingan/kick-off dan nonaktifkan untuk laga lampau
     const hasDelayKeywords =
       !isPastDate &&
-      diffMinutes <= 180 &&
+      diffMinutes <= 220 &&
       relevantHeadlines.some((hl) => {
         const lower = hl.toLowerCase();
         return (
@@ -3028,7 +3078,11 @@ export function verifyAndHealAllFixtures(
       );
     });
 
-    if ((finishedHeadline && diffMinutes >= 95) || isPastDate) {
+    // // REFACTOR: Wajib menunggu >135 menit + sinyal eksplisit FT tanpa berita LIVE aktif atau >5 jam hari sebelumnya agar laga 100+ menit tidak terpotong di menit 90
+    const hasExplicitOngoingHeadline = relevantHeadlines.some((hl) =>
+      /\b(sedang berlangsung|babak pertama|babak kedua|turun minum)\b|\b\d{1,3}'/i.test(hl)
+    );
+    if ((finishedHeadline && diffMinutes >= 135 && !hasExplicitOngoingHeadline) || isPastDate) {
       fixture.status = 'FINISHED';
       if (!fixture.time || (!fixture.time.startsWith('Full Time') && fixture.time !== 'FT')) {
         fixture.time = 'Full Time (FT)';
@@ -3977,7 +4031,7 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
     : 999;
   const isLiveMatchdayWindow =
     preHeroMatch.status === 'LIVE' ||
-    (isFixtureTodayWib(preHeroMatch.date, now) && heroDiffMin >= -20 && heroDiffMin <= 180);
+    (isFixtureTodayWib(preHeroMatch.date, now) && heroDiffMin >= -20 && heroDiffMin <= 220);
 
   let groqExtractedBulletin: string | null = null;
 
@@ -4357,10 +4411,12 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                   for (const de of effectiveDetailedForTimeline) {
                     synthesizedTimeline.push({
                       minute: de.minute,
-                      type: de.type === 'goal' ? 'goal' : 'card',
+                      type: de.type === 'goal' ? 'goal' : de.type === 'sub' ? 'sub' : 'card',
                       text:
                         de.type === 'goal'
                           ? `GOOOL! ${de.player} mencetak gol (${de.detail || 'Gol Resmi'})`
+                          : de.type === 'sub'
+                          ? `Pergantian Pemain: ${de.player} (${de.detail || 'Masuk lapangan'})`
                           : `${de.type === 'red_card' ? 'Kartu Merah' : 'Kartu Kuning'}: ${de.player}`,
                     });
                   }
