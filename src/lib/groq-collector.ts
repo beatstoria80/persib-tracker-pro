@@ -2215,8 +2215,13 @@ export async function fetchOfficialYouTubeMatchMedia(
     let pts = 0;
     if (officialChannelRegex.test(item.channel.trim())) pts += 80;
     if (/highlight|cuplikan|full\s*match|rangkuman/i.test(tLow)) pts += 35;
-    if (fixture.status === 'FINISHED' && /\blive\b/.test(tLow) && !/highlight|cuplikan/i.test(tLow)) {
-      pts -= 30;
+    if (
+      fixture.status === 'FINISHED' &&
+      (/^\s*(?:🔴\s*)?live\b/i.test(item.title) || /\blive\b/i.test(tLow)) &&
+      !/highlight|cuplikan|full\s*match|rangkuman/i.test(tLow)
+    ) {
+      // // REFACTOR: Hindari video livestream penuh (misal "🔴LIVE | ...") terpilih sebagai highlight resmi pasca-laga
+      pts -= 85;
     }
     if (scoreStrA && (tLow.includes(scoreStrA) || tLow.includes(scoreStrB))) pts += 15;
     if (tLow.includes(fixtureYear) || tLow.includes('2026/27') || tLow.includes('2026-27')) pts += 20;
@@ -3185,6 +3190,51 @@ function hydrateMatchDetailsFromHeadlines(
  * Bekerja dinamis untuk SELURUH 34 Pekan BRI Super League, ACL Two, dan Shopee Cup.
  * Tanpa ada satupun nama klub yang di-hardcode secara statis!
  */
+// // REFACTOR: Helper terpusat untuk ekstraksi kata kunci lawan aman & deteksi kebocoran antar-laga / antar-kompetisi
+const IGNORED_GENERIC_OPPONENT_TOKENS = new Set([
+  'fc',
+  'united',
+  'city',
+  'the',
+  'cong',
+  'pkr',
+  'darul',
+  'persib',
+  'bandung',
+]);
+
+function extractSafeOpponentKeywords(teamName: string): string[] {
+  const cleanOpponent = teamName.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+  if (/\b(runner-up|undian|tba|menunggu)\b/i.test(cleanOpponent)) return [];
+  return cleanOpponent
+    .replace(/-/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !IGNORED_GENERIC_OPPONENT_TOKENS.has(w));
+}
+
+function collectConflictingOpponentTokens(
+  targetFix: MatchFixture,
+  allFixtures: MatchFixture[]
+): string[] {
+  const isPersibHome = targetFix.homeTeam.toLowerCase().includes('persib');
+  const heroOppRaw = isPersibHome ? targetFix.awayTeam : targetFix.homeTeam;
+  const heroTokens = new Set(extractSafeOpponentKeywords(heroOppRaw));
+  const conflicts = new Set<string>();
+
+  for (const fx of allFixtures) {
+    const opp = fx.homeTeam.toLowerCase().includes('persib') ? fx.awayTeam : fx.homeTeam;
+    for (const tok of extractSafeOpponentKeywords(opp)) {
+      if (!heroTokens.has(tok) && tok.length >= 4) {
+        conflicts.add(tok);
+      }
+    }
+    if (opp.toLowerCase().includes('pss') && !heroTokens.has('sleman')) {
+      conflicts.add('pss sleman');
+    }
+  }
+  return Array.from(conflicts);
+}
+
 export function verifyAndHealAllFixtures(
   baseFixtures: MatchFixture[],
   rssHeadlines: string[],
@@ -3231,17 +3281,9 @@ export function verifyAndHealAllFixtures(
     const isPersibHome = fixture.homeTeam.toLowerCase().includes('persib');
     const opponentRaw = isPersibHome ? fixture.awayTeam : fixture.homeTeam;
     const cleanOpponent = opponentRaw.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+    const opponentKeywords = extractSafeOpponentKeywords(opponentRaw);
 
-    // Pecah kata kunci lawan (misal: "FC Seoul" -> ["seoul"], "The Cong-Viettel FC" -> ["cong", "viettel"])
-    const isPlaceholderOpponent = /\b(runner-up|undian|tba|menunggu)\b/i.test(cleanOpponent);
-    const opponentKeywords = isPlaceholderOpponent
-      ? []
-      : cleanOpponent
-          .replace(/-/g, ' ')
-          .split(/\s+/)
-          .filter((w) => w.length > 2 && w !== 'fc' && w !== 'united' && w !== 'city' && w !== 'the');
-
-    // Attach squad fallback so Skuad & XI is always populated
+    // Attach squad fallback so Skuad & XI is always populated without cross-club leakage
     if (!fixture.opponentSquad) {
       fixture.opponentSquad = getOpponentSquad(opponentRaw);
     }
@@ -3254,7 +3296,7 @@ export function verifyAndHealAllFixtures(
       ? String(new Date(parsedDate.getTime() + 7 * 3600 * 1000).getUTCFullYear())
       : '';
 
-    // Filter RSS Headline yang relevan HANYA untuk pertandingan & tahun spesifik ini
+    // Filter RSS Headline yang relevan HANYA untuk pertandingan, tahun, dan kompetisi spesifik ini (cegah kebocoran data lintas turnamen)
     const relevantHeadlines =
       opponentKeywords.length === 0
         ? []
@@ -3265,6 +3307,20 @@ export function verifyAndHealAllFixtures(
               if (yearMatches && !yearMatches.includes(fixtureYearStr) && yearMatches.some((y) => Number(y) < Number(fixtureYearStr))) {
                 return false;
               }
+            }
+            // // REFACTOR: Blokir artikel kompetisi lain agar data ACL Two / Liga 1 tidak bocor ke fixture Shopee Cup (atau sebaliknya)
+            if (fixture.tournamentKey === 'shopee_cup') {
+              const mentionsOtherComp = /\b(bri\s+super\s+league|super\s+league|liga\s*1|acl\s*two|acl\s*2|champions\s+league\s+two)\b/i.test(lower);
+              const mentionsShopee = /\b(shopee|asean\s+club)\b/i.test(lower);
+              if (mentionsOtherComp && !mentionsShopee) return false;
+            } else if (fixture.tournamentKey === 'acl2') {
+              const mentionsOtherComp = /\b(bri\s+super\s+league|super\s+league|liga\s*1|shopee\s+cup)\b/i.test(lower);
+              const mentionsAcl = /\b(acl\s*two|acl\s*2|champions\s+league|afc)\b/i.test(lower);
+              if (mentionsOtherComp && !mentionsAcl) return false;
+            } else if (fixture.tournamentKey === 'liga1') {
+              const mentionsOtherComp = /\b(shopee\s+cup|asean\s+club|acl\s*two|acl\s*2|champions\s+league)\b/i.test(lower);
+              const mentionsLiga1 = /\b(super\s+league|liga\s*1)\b/i.test(lower);
+              if (mentionsOtherComp && !mentionsLiga1) return false;
             }
             return lower.includes('persib') && opponentKeywords.some((keyword) => lower.includes(keyword));
           });
@@ -3606,6 +3662,21 @@ export function computeDynamicTopScorers(
     }
     return item;
   });
+
+  // // REFACTOR: Deduplikasi entri top scorer agar tidak pernah terjadi pemain ganda (misal duplikat di Shopee Cup)
+  const dedupeScorerList = (entries: TopScorerEntry[]): TopScorerEntry[] => {
+    const seen = new Set<string>();
+    const out: TopScorerEntry[] = [];
+    for (const item of entries) {
+      const key = `${(item.playerId || foldDiacritics(item.playerName)).toLowerCase()}::${item.clubName.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  };
+
+  dynamicScorers.shopee = dedupeScorerList(dynamicScorers.shopee);
 
   // Re-sort Shopee Cup
   dynamicScorers.shopee.sort((a, b) => {
@@ -4318,6 +4389,23 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
   let groqExtractedBulletin: string | null = null;
 
   // 5. Autonomous Groq LPU Inference (Dijalankan SEBELUM kalkulasi klasemen, top skor, dan pemain!)
+  const preHeroOppRaw = preHeroMatch.homeTeam.toLowerCase().includes('persib')
+    ? preHeroMatch.awayTeam
+    : preHeroMatch.homeTeam;
+  const heroOppKeywords = extractSafeOpponentKeywords(preHeroOppRaw);
+  const conflictOppTokens = collectConflictingOpponentTokens(preHeroMatch, dynamicFixtures);
+  // // REFACTOR: Isolasi konteks headline & paragraf artikel ketat ke preHeroMatch agar berita Liga 1 (misal PSS Sleman 4-2) tidak pernah bocor ke Shopee Cup
+  const isolatedHeroHeadlines = liveGoogleHeadlines.filter((hl) => {
+    const low = hl.toLowerCase();
+    const mentionsConflict = conflictOppTokens.some((tok) => low.includes(tok));
+    if (mentionsConflict) return false;
+    return heroOppKeywords.length === 0 || heroOppKeywords.some((kw) => low.includes(kw));
+  });
+  const isolatedHeroParagraphs = richReportParagraphs.filter((para) => {
+    const low = para.toLowerCase();
+    return !conflictOppTokens.some((tok) => low.includes(tok));
+  });
+
   if (apiKey && apiKey.length > 20 && !apiKey.includes('placeholder')) {
     try {
       const collectorSystemPrompt = `Kamu adalah Groq Autonomous Live Collector Agent resmi PERSIB Bandung musim 2026/2027.
@@ -4346,16 +4434,16 @@ Status Saat Ini: ${preHeroMatch.status} (${preHeroMatch.time})
 
 Headline Berita Terkini (Google News & Bing News RSS):
 ${
-  liveGoogleHeadlines.length > 0
-    ? liveGoogleHeadlines.slice(0, 20).map((h) => `- ${h}`).join('\n')
-    : 'Tidak ada headline baru saat ini.'
+  isolatedHeroHeadlines.length > 0
+    ? isolatedHeroHeadlines.slice(0, 20).map((h) => `- ${h}`).join('\n')
+    : 'Tidak ada headline baru yang terisolasi khusus untuk laga ini.'
 }
 
 Kutipan Laporan Pertandingan dari Sumber Artikel Olahraga (Baca sampai paragraf terakhir untuk seluruh gol babak 1 & 2, assist, penalti, & kartu):
 ${
-  richReportParagraphs.length > 0
-    ? richReportParagraphs.map((p, idx) => `[Paragraf ${idx + 1}] ${p}`).join('\n')
-    : 'Tidak ada paragraf artikel tambahan untuk kueri ini.'
+  isolatedHeroParagraphs.length > 0
+    ? isolatedHeroParagraphs.map((p, idx) => `[Paragraf ${idx + 1}] ${p}`).join('\n')
+    : 'Tidak ada paragraf artikel tambahan khusus untuk laga ini.'
 }
 
 INSTRUKSI FORMAT KELUARAN:
@@ -4519,7 +4607,31 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               !isFixtureTodayWib(targetFix.date, now) &&
               isFixtureInFuture(targetFix.date, targetFix.time, now);
 
-            if (!hasRichStaticDatabase) {
+            // // REFACTOR: Tolak hasil inferensi Groq jika menyebut klub lawan lain (kebocoran konteks) atau mencoba menimpa laga FINISHED yang sudah terverifikasi skor & event-nya
+            const combinedGroqText = [
+              parsed.bulletin || '',
+              ...(parsed.highlights || []),
+              ...((parsed.goalEvents || []).map((g) => `${g.player || ''} ${g.detail || ''}`)),
+              ...((parsed.cardEvents || []).map((c) => `${c.player || ''} ${c.detail || ''}`)),
+            ]
+              .join(' ')
+              .toLowerCase();
+            const hasCrossMatchLeakInGroq = conflictOppTokens.some((tok) =>
+              combinedGroqText.includes(tok)
+            );
+            const alreadyVerifiedFinished = Boolean(
+              targetFix.status === 'FINISHED' &&
+                typeof targetFix.homeScore === 'number' &&
+                typeof targetFix.awayScore === 'number' &&
+                targetFix.detailedEvents &&
+                targetFix.detailedEvents.length > 0
+            );
+
+            if (
+              !hasRichStaticDatabase &&
+              !hasCrossMatchLeakInGroq &&
+              (!alreadyVerifiedFinished || serpAuthoritativeForHero)
+            ) {
               if (
                 isHeroStrictFuture ||
                 (parsedStatus === 'SCHEDULED' && targetFix.status === 'SCHEDULED')
@@ -4769,11 +4881,12 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
             }
           }
 
-          // Generic Autonomous Fixture Patcher (memprioritaskan laga aktif/hari ini/terbaru)
+          // Generic Autonomous Fixture Patcher (memprioritaskan laga aktif/hari ini/terbaru & isolasi kompetisi)
           if (parsed.fixtureUpdates && Array.isArray(parsed.fixtureUpdates)) {
             for (const update of parsed.fixtureUpdates) {
               if (!update || !update.opponent) continue;
               const oppClean = update.opponent.toLowerCase().trim();
+              if (oppClean.length < 4 || oppClean === 'cong') continue;
               const candidates = dynamicFixtures.filter(
                 (f) =>
                   f.homeTeam.toLowerCase().includes(oppClean) ||
@@ -4782,8 +4895,11 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
               if (candidates.length === 0) continue;
 
               candidates.sort((a, b) => {
-                const aScore = a.status === 'LIVE' ? 3 : isFixtureTodayWib(a.date, now) ? 2 : 0;
-                const bScore = b.status === 'LIVE' ? 3 : isFixtureTodayWib(b.date, now) ? 2 : 0;
+                // // REFACTOR: Prioritaskan kecocokan turnamen yang sama dengan preHeroMatch agar update tidak bocor antar kompetisi
+                const aSameTourn = a.tournamentKey === preHeroMatch.tournamentKey ? 4 : 0;
+                const bSameTourn = b.tournamentKey === preHeroMatch.tournamentKey ? 4 : 0;
+                const aScore = aSameTourn + (a.status === 'LIVE' ? 3 : isFixtureTodayWib(a.date, now) ? 2 : 0);
+                const bScore = bSameTourn + (b.status === 'LIVE' ? 3 : isFixtureTodayWib(b.date, now) ? 2 : 0);
                 if (bScore !== aScore) return bScore - aScore;
                 const da = parseIndonesianFixtureDate(a.date, a.time)?.getTime() ?? 0;
                 const db = parseIndonesianFixtureDate(b.date, b.time)?.getTime() ?? 0;

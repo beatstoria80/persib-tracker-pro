@@ -95,6 +95,9 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
     multiCompetitionFeeds,
     triggerGroqDataSync,
     isGroqSyncing,
+    liga1Standings,
+    shopeeCupStandings,
+    fixtures,
   } = useClubTracker();
   const isPro = mode === 'pro';
 
@@ -492,48 +495,70 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
                     </div>
 
                     {/* Event 2: BRI Super League */}
-                    <div
-                      className={`p-2.5 rounded-xl border ${
-                        isPro
-                          ? 'bg-[#151a26] border-blue-500/30 text-slate-200'
-                          : 'bg-blue-50/50 border-blue-200 text-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1 text-[10px] font-black text-blue-600 dark:text-cyan-400 mb-1">
-                        <ShieldCheck className="w-3 h-3 text-blue-400 shrink-0" />
-                        <span>BRI Super League</span>
-                      </div>
-                      <p className="text-[11px] font-bold">Peringkat 4 • 19 Poin</p>
-                      <p
-                        className={`text-[10px] mt-0.5 ${
-                          isPro ? 'text-slate-400' : 'text-slate-600'
-                        }`}
-                      >
-                        Pekan 12 vs Persebaya (Minggu 6 Des 15:30 WIB)
-                      </p>
-                    </div>
+                    {(() => {
+                      // // REFACTOR: Sinkronkan ringkasan Liga 1 & Shopee Cup dari state context live (tanpa teks statis Pekan 12 / MD3)
+                      const persibLiga1 = liga1Standings.find((c) => c.isPersib || c.team.toLowerCase().includes('persib'));
+                      const nextLiga1 = fixtures.find((f) => f.tournamentKey === 'liga1' && f.status !== 'FINISHED');
+                      return (
+                        <div
+                          className={`p-2.5 rounded-xl border ${
+                            isPro
+                              ? 'bg-[#151a26] border-blue-500/30 text-slate-200'
+                              : 'bg-blue-50/50 border-blue-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1 text-[10px] font-black text-blue-600 dark:text-cyan-400 mb-1">
+                            <ShieldCheck className="w-3 h-3 text-blue-400 shrink-0" />
+                            <span>BRI Super League</span>
+                          </div>
+                          <p className="text-[11px] font-bold">
+                            Peringkat {persibLiga1?.rank ?? 4} • {persibLiga1?.points ?? 25} Poin
+                          </p>
+                          <p
+                            className={`text-[10px] mt-0.5 ${
+                              isPro ? 'text-slate-400' : 'text-slate-600'
+                            }`}
+                          >
+                            {nextLiga1
+                              ? `Next ${nextLiga1.roundOrWeek.split('(')[0].trim()} vs ${nextLiga1.homeTeam.includes('PERSIB') ? nextLiga1.awayTeam : nextLiga1.homeTeam} (${nextLiga1.date})`
+                              : 'Update klasemen & jadwal resmi PT LIB'}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                     {/* Event 3: Shopee Cup ASEAN */}
-                    <div
-                      className={`p-2.5 rounded-xl border ${
-                        isPro
-                          ? 'bg-[#151a26] border-emerald-500/30 text-slate-200'
-                          : 'bg-emerald-50/50 border-emerald-200 text-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1 text-[10px] font-black text-emerald-600 dark:text-emerald-400 mb-1">
-                        <Flame className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Shopee Cup ASEAN</span>
-                      </div>
-                      <p className="text-[11px] font-bold">Puncak Grup B • 6 Poin</p>
-                      <p
-                        className={`text-[10px] mt-0.5 ${
-                          isPro ? 'text-slate-400' : 'text-slate-600'
-                        }`}
-                      >
-                        Next MD3 vs Lion City Sailors (Kamis 10 Des 18:30 WIB)
-                      </p>
-                    </div>
+                    {(() => {
+                      const shopeeIdx = shopeeCupStandings.findIndex((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
+                      const persibShopee = shopeeIdx >= 0 ? shopeeCupStandings[shopeeIdx] : undefined;
+                      const nextShopee = fixtures.find((f) => f.tournamentKey === 'shopee_cup' && f.status !== 'FINISHED');
+                      return (
+                        <div
+                          className={`p-2.5 rounded-xl border ${
+                            isPro
+                              ? 'bg-[#151a26] border-emerald-500/30 text-slate-200'
+                              : 'bg-emerald-50/50 border-emerald-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1 text-[10px] font-black text-emerald-600 dark:text-emerald-400 mb-1">
+                            <Flame className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span>Shopee Cup ASEAN</span>
+                          </div>
+                          <p className="text-[11px] font-bold">
+                            Peringkat #{shopeeIdx >= 0 ? shopeeIdx + 1 : 2} Grup B • {persibShopee?.points ?? 6} Poin
+                          </p>
+                          <p
+                            className={`text-[10px] mt-0.5 ${
+                              isPro ? 'text-slate-400' : 'text-slate-600'
+                            }`}
+                          >
+                            {nextShopee
+                              ? `Next vs ${nextShopee.homeTeam.includes('PERSIB') ? nextShopee.awayTeam : nextShopee.homeTeam} (${nextShopee.date})`
+                              : 'Grup B ASEAN Club Championship'}
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

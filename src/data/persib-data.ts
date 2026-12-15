@@ -2037,19 +2037,98 @@ export const OPPONENT_SQUADS_REGISTRY: Record<string, { startingXI: ClubPlayerPr
       { id: 'tcv-sub-19', name: 'Tran Danh Trung', number: 19, position: 'FW (CF)', nationality: 'Vietnam', marketValue: 'Rp 3.0 M', avatarUrl: 'https://img.a.transfermarkt.technology/portrait/header/646273-1669890620.jpg', isStarting: false, fitnessPercentage: 100, rating: 7.8, keyStat: 'Penyerang Lokal Cepat', tacticalRole: 'Super Sub Penyerang' },
     ],
   },
+  // // REFACTOR: Skuad autentik Shopee Cup ASEAN (Lion City Sailors, Johor Darul Ta'zim, PKR Svay Rieng, Cong An Ha Noi) agar tidak bocor memakai placeholder Indonesia
+  'Lion City Sailors': {
+    startingXI: [
+      { id: 'lcs-1', name: 'Zharfan Rohaizad', number: 1, position: 'GK', nationality: 'Singapura', marketValue: 'Rp 3.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Zharfan+Rohaizad&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.1, keyStat: 'Shot Stopper Sailors', tacticalRole: 'Kiper Utama', pitchX: 90, pitchY: 50 },
+      { id: 'lcs-22', name: 'Christopher van Huizen', number: 22, position: 'DF (RB)', nationality: 'Singapura', marketValue: 'Rp 3.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Chris+van+Huizen&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 7.9, keyStat: 'Overlap Sayap Kanan', tacticalRole: 'Fullback Kanan', pitchX: 74, pitchY: 82 },
+      { id: 'lcs-26', name: 'Bailey Wright', number: 26, position: 'DF (CB)', nationality: 'Australia', marketValue: 'Rp 7.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Bailey+Wright&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.8, keyStat: '1 Assist vs PERSIB & Eks Premier League', tacticalRole: 'Pemimpin Lini Belakang', pitchX: 78, pitchY: 62 },
+      { id: 'lcs-5', name: 'Lionel Tan', number: 5, position: 'DF (CB)', nationality: 'Singapura', marketValue: 'Rp 4.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Lionel+Tan&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.1, keyStat: 'Bek Tengah Timnas Singapura', tacticalRole: 'Covering Center Back', pitchX: 78, pitchY: 38 },
+      { id: 'lcs-4', name: 'Ryhan Stewart', number: 4, position: 'DF (LB)', nationality: 'Singapura', marketValue: 'Rp 3.6 M', avatarUrl: 'https://ui-avatars.com/api/?name=Ryhan+Stewart&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.0, keyStat: '1 Assist vs PERSIB', tacticalRole: 'Wingback Kiri Cepat', pitchX: 74, pitchY: 18 },
+      { id: 'lcs-14', name: 'Hariss Harun', number: 14, position: 'MF (DM)', nationality: 'Singapura', marketValue: 'Rp 5.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Hariss+Harun&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.5, keyStat: 'Kapten Timnas Singapura', tacticalRole: 'Jangkar Penjaga Tempo', pitchX: 62, pitchY: 50 },
+      { id: 'lcs-20', name: 'Hami Syahin', number: 20, position: 'MF (CM)', nationality: 'Singapura', marketValue: 'Rp 4.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Hami+Syahin&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.2, keyStat: 'Gelandang Box-to-Box', tacticalRole: 'Penyeimbang Lini Tengah', pitchX: 56, pitchY: 66 },
+      { id: 'lcs-15', name: 'Song Ui-young', number: 15, position: 'MF (AM)', nationality: 'Singapura', marketValue: 'Rp 5.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Song+Ui-young&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.6, keyStat: 'Playmaker Eks Persebaya', tacticalRole: 'Gelandang Serang Utama', pitchX: 54, pitchY: 34 },
+      { id: 'lcs-10', name: 'Maxime Lestienne', number: 10, position: 'FW (RW)', nationality: 'Belgia', marketValue: 'Rp 11.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Maxime+Lestienne&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.0, keyStat: 'Eks Winger PSV & Serie A', tacticalRole: 'Kreator Flank Kanan', pitchX: 38, pitchY: 82 },
+      { id: 'lcs-9', name: 'Lennart Thy', number: 9, position: 'FW (CF)', nationality: 'Jerman', marketValue: 'Rp 8.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Lennart+Thy&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.1, keyStat: 'Brace vs PERSIB (40\', 55\')', tacticalRole: 'Target Man Eks Bundesliga', pitchX: 35, pitchY: 50 },
+      { id: 'lcs-7', name: 'Shawal Anuar', number: 7, position: 'FW (LW)', nationality: 'Singapura', marketValue: 'Rp 4.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Shawal+Anuar&background=0369a1&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.5, keyStat: '2 Gol Shopee Cup', tacticalRole: 'Winger Penusuk Kotak Penalti', pitchX: 38, pitchY: 18 },
+    ],
+    substitutes: [
+      { id: 'lcs-17', name: 'Ilhan Fandi', number: 17, position: 'FW (CF)', nationality: 'Singapura', marketValue: 'Rp 5.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Ilhan+Fandi&background=0369a1&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.4, keyStat: 'Gol ke-3 vs PERSIB (87\')', tacticalRole: 'Super Sub Penyerang' },
+      { id: 'lcs-8', name: 'Giovanni Haag', number: 8, position: 'MF (CM)', nationality: 'Prancis', marketValue: 'Rp 6.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Giovanni+Haag&background=0369a1&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.2, keyStat: '1 Assist vs PERSIB', tacticalRole: 'Gelandang Rotasi' },
+    ],
+  },
+  'Johor Darul Ta\'zim': {
+    startingXI: [
+      { id: 'jdt-16', name: 'Ahmad Syihan Hazmi', number: 16, position: 'GK', nationality: 'Malaysia', marketValue: 'Rp 7.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Syihan+Hazmi&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.8, keyStat: 'Kiper Utama Harimau Malaya', tacticalRole: 'Shot Stopper JDT', pitchX: 90, pitchY: 50 },
+      { id: 'jdt-2', name: 'Matthew Davies', number: 2, position: 'DF (RB)', nationality: 'Malaysia', marketValue: 'Rp 6.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Matthew+Davies&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.5, keyStat: 'Kapten Kanan Timnas Malaysia', tacticalRole: 'Attacking Fullback Kanan', pitchX: 74, pitchY: 82 },
+      { id: 'jdt-5', name: 'Jon Irazábal', number: 5, position: 'DF (CB)', nationality: 'Spanyol / Malaysia', marketValue: 'Rp 10.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Jon+Irazabal&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.7, keyStat: 'Bek Tengah Ball-Playing Eropa', tacticalRole: 'Stopper Kiri Modern', pitchX: 78, pitchY: 62 },
+      { id: 'jdt-32', name: 'Shahrul Saad', number: 32, position: 'DF (CB)', nationality: 'Malaysia', marketValue: 'Rp 5.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Shahrul+Saad&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.4, keyStat: 'Palang Pintu Senior JDT', tacticalRole: 'Bek Tengah Fisik', pitchX: 78, pitchY: 38 },
+      { id: 'jdt-22', name: 'La\'Vere Corbin-Ong', number: 22, position: 'DF (LB)', nationality: 'Malaysia', marketValue: 'Rp 6.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Corbin+Ong&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.6, keyStat: 'Lemparan Jauh & Crossing Akurat', tacticalRole: 'Fullback Kiri Agresif', pitchX: 74, pitchY: 18 },
+      { id: 'jdt-30', name: 'Natxo Insa', number: 30, position: 'MF (DM)', nationality: 'Spanyol / Malaysia', marketValue: 'Rp 6.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Natxo+Insa&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.7, keyStat: 'Jenderal Lini Tengah Eks LaLiga', tacticalRole: 'Deep-Lying Playmaker', pitchX: 62, pitchY: 50 },
+      { id: 'jdt-8', name: 'Afiq Fazail', number: 8, position: 'MF (CM)', nationality: 'Malaysia', marketValue: 'Rp 5.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Afiq+Fazail&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.4, keyStat: 'Distribusi Progresif 90%', tacticalRole: 'Central Midfielder', pitchX: 56, pitchY: 66 },
+      { id: 'jdt-24', name: 'Óscar Arribas', number: 24, position: 'MF (AM)', nationality: 'Spanyol', marketValue: 'Rp 11.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Oscar+Arribas&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.9, keyStat: 'Kreativitas Half-Space Tajam', tacticalRole: 'Attacking Midfielder', pitchX: 54, pitchY: 34 },
+      { id: 'jdt-10', name: 'Arif Aiman Hanapi', number: 10, position: 'FW (RW)', nationality: 'Malaysia', marketValue: 'Rp 15.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Arif+Aiman&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.4, keyStat: '3 Gol & 2 Assist Shopee Cup', tacticalRole: 'Bintang Sayap Kanan JDT', pitchX: 38, pitchY: 82 },
+      { id: 'jdt-9', name: 'Bérgson da Silva', number: 9, position: 'FW (CF)', nationality: 'Brasil', marketValue: 'Rp 14.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Bergson+da+Silva&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.3, keyStat: '3 Gol & 1 Assist Shopee Cup', tacticalRole: 'Striker Predator Utama', pitchX: 35, pitchY: 50 },
+      { id: 'jdt-11', name: 'Jairo da Silva', number: 11, position: 'FW (LW)', nationality: 'Brasil', marketValue: 'Rp 10.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Jairo+da+Silva&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.8, keyStat: 'Dribel Kecepatan Tinggi', tacticalRole: 'Inverted Winger Kiri', pitchX: 38, pitchY: 18 },
+    ],
+    substitutes: [
+      { id: 'jdt-18', name: 'Hong Wan', number: 18, position: 'MF (DM)', nationality: 'Malaysia', marketValue: 'Rp 5.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Hong+Wan&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.2, keyStat: 'Eks Akademi Wolves', tacticalRole: 'Gelandang Bertahan Rotasi' },
+      { id: 'jdt-17', name: 'Manuel Hidalgo', number: 17, position: 'MF (AM)', nationality: 'Argentina', marketValue: 'Rp 6.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Manuel+Hidalgo&background=1d4ed8&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.3, keyStat: 'Pengatur Serangan Kaki Kiri', tacticalRole: 'Super Sub Kreatif' },
+    ],
+  },
+  'PKR Svay Rieng': {
+    startingXI: [
+      { id: 'pkr-27', name: 'Vireak Dara', number: 27, position: 'GK', nationality: 'Kamboja', marketValue: 'Rp 2.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Vireak+Dara&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.2, keyStat: 'Kiper Terbaik Liga Kamboja', tacticalRole: 'Shot Stopper Utama', pitchX: 90, pitchY: 50 },
+      { id: 'pkr-13', name: 'Saret Krya', number: 13, position: 'DF (RB)', nationality: 'Kamboja', marketValue: 'Rp 2.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Saret+Krya&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 7.9, keyStat: 'Fullback Timnas Kamboja', tacticalRole: 'Bek Sayap Kanan', pitchX: 74, pitchY: 82 },
+      { id: 'pkr-6', name: 'Mateus Barbosa', number: 6, position: 'DF (CB)', nationality: 'Brasil', marketValue: 'Rp 4.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Mateus+Barbosa&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.3, keyStat: 'Bek Tengah Brasil Dominan Udara', tacticalRole: 'Stopper Pertahanan', pitchX: 78, pitchY: 62 },
+      { id: 'pkr-5', name: 'Soeuy Visal', number: 5, position: 'DF (CB)', nationality: 'Kamboja', marketValue: 'Rp 3.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Soeuy+Visal&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.1, keyStat: 'Kapten Senior PKR Svay Rieng', tacticalRole: 'Pemimpin Pertahanan', pitchX: 78, pitchY: 38 },
+      { id: 'pkr-3', name: 'Seut Baraing', number: 3, position: 'DF (LB)', nationality: 'Kamboja', marketValue: 'Rp 2.4 M', avatarUrl: 'https://ui-avatars.com/api/?name=Seut+Baraing&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 7.8, keyStat: 'Disiplin Flank Kiri', tacticalRole: 'Fullback Kiri', pitchX: 74, pitchY: 18 },
+      { id: 'pkr-8', name: 'Breno Caetano', number: 8, position: 'MF (DM)', nationality: 'Brasil', marketValue: 'Rp 4.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Breno+Caetano&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.4, keyStat: 'Motor Transisi Tengah', tacticalRole: 'Deep Pivot', pitchX: 62, pitchY: 50 },
+      { id: 'pkr-7', name: 'Min Ratanak', number: 7, position: 'MF (CM)', nationality: 'Kamboja', marketValue: 'Rp 2.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Min+Ratanak&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.0, keyStat: 'Gelandang Pekerja Keras', tacticalRole: 'Box-to-Box Midfielder', pitchX: 56, pitchY: 66 },
+      { id: 'pkr-10', name: 'Bounphachan Bounkong', number: 10, position: 'MF (AM)', nationality: 'Laos', marketValue: 'Rp 3.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Bounphachan+Bounkong&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.7, keyStat: '2 Gol Shopee Cup (Kapten Laos)', tacticalRole: 'Playmaker Kreatif', pitchX: 54, pitchY: 34 },
+      { id: 'pkr-11', name: 'Nick Taylor', number: 11, position: 'FW (RW)', nationality: 'Kamboja', marketValue: 'Rp 3.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Nick+Taylor&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.1, keyStat: 'Winger Cepat Timnas Kamboja', tacticalRole: 'Penyerang Sayap Kanan', pitchX: 38, pitchY: 82 },
+      { id: 'pkr-9', name: 'Gabriel Silva', number: 9, position: 'FW (CF)', nationality: 'Brasil', marketValue: 'Rp 4.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Gabriel+Silva&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.5, keyStat: 'Ujung Tombak Utama Brasil', tacticalRole: 'Striker Sentral', pitchX: 35, pitchY: 50 },
+      { id: 'pkr-21', name: 'Chou Sinti', number: 21, position: 'FW (LW)', nationality: 'Kamboja', marketValue: 'Rp 2.6 M', avatarUrl: 'https://ui-avatars.com/api/?name=Chou+Sinti&background=2563eb&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 7.9, keyStat: 'Kecepatan Serangan Balik', tacticalRole: 'Winger Kiri', pitchX: 38, pitchY: 18 },
+    ],
+    substitutes: [
+      { id: 'pkr-19', name: 'Narong Kakada', number: 19, position: 'FW (CF)', nationality: 'Kamboja', marketValue: 'Rp 2.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Narong+Kakada&background=2563eb&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 7.6, keyStat: 'Penyerang Pelapis', tacticalRole: 'Striker Rotasi' },
+    ],
+  },
+  'Cong An Ha Noi': {
+    startingXI: [
+      { id: 'cahn-1', name: 'Filip Nguyễn', number: 1, position: 'GK', nationality: 'Vietnam / Ceko', marketValue: 'Rp 9.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Filip+Nguyen&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.9, keyStat: 'Kiper Nomor 1 Timnas Vietnam', tacticalRole: 'Shot Stopper Elit', pitchX: 90, pitchY: 50 },
+      { id: 'cahn-17', name: 'Vũ Văn Thanh', number: 17, position: 'DF (RB)', nationality: 'Vietnam', marketValue: 'Rp 5.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Vu+Van+Thanh&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.5, keyStat: 'Crossing Tajam Sayap Kanan', tacticalRole: 'Wingback Kanan', pitchX: 74, pitchY: 82 },
+      { id: 'cahn-68', name: 'Bùi Hoàng Việt Anh', number: 68, position: 'DF (CB)', nationality: 'Vietnam', marketValue: 'Rp 6.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Viet+Anh&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.7, keyStat: 'Bek Tengah Andalan Timnas Vietnam', tacticalRole: 'Stopper Utama', pitchX: 78, pitchY: 62 },
+      { id: 'cahn-21', name: 'Trần Đình Trọng', number: 21, position: 'DF (CB)', nationality: 'Vietnam', marketValue: 'Rp 5.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Dinh+Trong&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.3, keyStat: 'Intersep & Bacaan Permainan', tacticalRole: 'Covering Center Back', pitchX: 78, pitchY: 38 },
+      { id: 'cahn-7', name: 'Jason Pendant', number: 7, position: 'DF (LB)', nationality: 'Vietnam / Prancis', marketValue: 'Rp 8.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Jason+Pendant&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.6, keyStat: 'Bek Kiri Eks Ligue 2 & MLS', tacticalRole: 'Attacking Left Back', pitchX: 74, pitchY: 18 },
+      { id: 'cahn-11', name: 'Lê Phạm Thành Long', number: 11, position: 'MF (DM)', nationality: 'Vietnam', marketValue: 'Rp 4.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Thanh+Long&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.3, keyStat: 'Jangkar Pengatur Sirkulasi', tacticalRole: 'Holding Midfielder', pitchX: 62, pitchY: 50 },
+      { id: 'cahn-6', name: 'Stefan Mauk', number: 6, position: 'MF (CM)', nationality: 'Australia', marketValue: 'Rp 7.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Stefan+Mauk&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.6, keyStat: 'Box-to-Box Eks Adelaide United', tacticalRole: 'Central Midfielder', pitchX: 56, pitchY: 66 },
+      { id: 'cahn-19', name: 'Nguyễn Quang Hải', number: 19, position: 'MF (AM)', nationality: 'Vietnam', marketValue: 'Rp 8.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Quang+Hai&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.1, keyStat: 'Kapten & Ikon Timnas Vietnam', tacticalRole: 'Playmaker Kaki Kiri', pitchX: 54, pitchY: 34 },
+      { id: 'cahn-10', name: 'Léo Artur', number: 10, position: 'FW (RW)', nationality: 'Brasil', marketValue: 'Rp 9.0 M', avatarUrl: 'https://ui-avatars.com/api/?name=Leo+Artur&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.0, keyStat: '2 Gol & 1 Assist Shopee Cup', tacticalRole: 'Inside Forward Tajam', pitchX: 38, pitchY: 82 },
+      { id: 'cahn-72', name: 'Alan Grafite', number: 72, position: 'FW (CF)', nationality: 'Brasil', marketValue: 'Rp 9.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Alan+Grafite&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 9.1, keyStat: '2 Gol Shopee Cup', tacticalRole: 'Striker Fisik Brasil', pitchX: 35, pitchY: 50 },
+      { id: 'cahn-9', name: 'Nguyễn Đình Bắc', number: 9, position: 'FW (LW)', nationality: 'Vietnam', marketValue: 'Rp 4.8 M', avatarUrl: 'https://ui-avatars.com/api/?name=Dinh+Bac&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: true, fitnessPercentage: 100, rating: 8.4, keyStat: 'Talenta Muda Eksplosif Vietnam', tacticalRole: 'Winger Kiri Cepat', pitchX: 38, pitchY: 18 },
+    ],
+    substitutes: [
+      { id: 'cahn-5', name: 'Đoàn Văn Hậu', number: 5, position: 'DF (LB)', nationality: 'Vietnam', marketValue: 'Rp 5.5 M', avatarUrl: 'https://ui-avatars.com/api/?name=Doan+Van+Hau&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.2, keyStat: 'Bek Kiri Timnas Vietnam', tacticalRole: 'Bek Sayap Rotasi' },
+      { id: 'cahn-88', name: 'Lê Văn Đô', number: 88, position: 'MF (AM)', nationality: 'Vietnam', marketValue: 'Rp 4.2 M', avatarUrl: 'https://ui-avatars.com/api/?name=Le+Van+Do&background=b91c1c&color=ffffff&bold=true&size=256', isStarting: false, fitnessPercentage: 100, rating: 8.0, keyStat: 'Dribel Lincah Flank', tacticalRole: 'Super Sub Sayap' },
+    ],
+  },
 };
 
 export function getOpponentSquad(teamName: string): { startingXI: ClubPlayerProfile[]; substitutes: ClubPlayerProfile[] } {
   if (!teamName) return OPPONENT_SQUADS_REGISTRY['Borneo FC Samarinda'];
 
+  const cleanInput = teamName.replace(/\s*\([^)]*\)/g, '').trim();
   for (const [key, squad] of Object.entries(OPPONENT_SQUADS_REGISTRY)) {
-    if (teamName.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(teamName.toLowerCase())) {
+    const kLow = key.toLowerCase();
+    const inLow = cleanInput.toLowerCase();
+    if (inLow.includes(kLow) || kLow.includes(inLow)) {
       return squad;
     }
   }
 
   // Dynamic squad generator for any other club using verified profiles
-  const clean = teamName.replace(/\s(FC|Banten|Samarinda|Surabaya|Jakarta|Kediri|Makassar)/gi, '').trim();
+  const clean = cleanInput.replace(/\s(FC|Banten|Samarinda|Surabaya|Jakarta|Kediri|Makassar)/gi, '').trim();
   const prof = OFFICIAL_CLUB_PROFILES_2026_2027[clean] || getClubProfile(teamName);
   const kp = prof.keyPlayers || [];
 
@@ -4832,6 +4911,163 @@ export const OFFICIAL_CLUB_PROFILES_2026_2027: Record<string, ClubAnalysisProfil
     },
     verifiedBy: 'ASEAN Club Championship Shopee Cup 2026/2027 Verified Scouting',
   },
+  // // REFACTOR: Profil klub resmi peserta Grup B Shopee Cup agar tidak jatuh ke fallback Laskar/Indonesia
+  'Johor Darul Ta\'zim': {
+    id: 'johor-darul-tazim',
+    name: 'Johor Darul Ta\'zim FC',
+    shortName: 'JDT',
+    nickname: 'Harimau Selatan (Southern Tigers)',
+    logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/3899.png',
+    city: 'Iskandar Puteri, Johor, Malaysia',
+    foundedYear: 1972,
+    stadium: 'Sultan Ibrahim Stadium, Johor',
+    stadiumCapacity: '40.000 Penonton',
+    headCoach: 'Xisco Muñoz',
+    headCoachNationality: 'Spanyol',
+    squadPhotoUrl: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
+    preferredFormation: '4-3-3 High Pressing Possession',
+    squadMarketValue: 'Rp 235.0 Miliar',
+    tacticalStyle: 'Dominasi penguasaan bola berintensitas tinggi dan tusukan tajam duo Bérgson da Silva & Arif Aiman.',
+    attackRating: 92,
+    defenseRating: 87,
+    tacticalFlexibility: 90,
+    strengths: [
+      { title: 'Produktivitas Duet Bérgson - Arif Aiman', rating: 94, description: 'Kombinasi 6 gol & 3 assist di 2 laga awal Grup B Shopee Cup.' },
+    ],
+    weaknesses: [
+      'Garis pertahanan tinggi berisiko dieksploitasi oleh transisi vertikal cepat PERSIB di GBLA.',
+    ],
+    keyPlayers: [
+      { name: 'Arif Aiman Hanapi', position: 'Sayap Kanan (RW)', number: 10, marketValue: 'Rp 15.0 M', keyStat: '3 Gol & 2 Assist Shopee Cup', avatarUrl: 'https://ui-avatars.com/api/?name=Arif+Aiman&background=1d4ed8&color=ffffff&bold=true&size=256' },
+      { name: 'Bérgson da Silva', position: 'Penyerang Tengah (CF)', number: 9, marketValue: 'Rp 14.5 M', keyStat: '3 Gol Shopee Cup', avatarUrl: 'https://ui-avatars.com/api/?name=Bergson&background=1d4ed8&color=ffffff&bold=true&size=256' },
+    ],
+    headToHeadVsPersib: {
+      lastMeetingScore: 'Jadwal MD4 GBLA (17 Desember 2026)',
+      lastMeetingDate: '17 Desember 2026',
+      totalWinsVsPersib: 0,
+      drawsVsPersib: 0,
+      lossesVsPersib: 0,
+      scoutingReport: 'Super Big Match ASEAN mempertemukan dua raksasa Grup B di Stadion GBLA Bandung.',
+    },
+    verifiedBy: 'ASEAN Club Championship Shopee Cup 2026/2027 Verified Scouting',
+  },
+  'Lion City Sailors': {
+    id: 'lion-city-sailors',
+    name: 'Lion City Sailors FC',
+    shortName: 'Lion City Sailors',
+    nickname: 'The Protectors',
+    logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/5732.png',
+    city: 'Singapura',
+    foundedYear: 1945,
+    stadium: 'Stadion Jalan Besar, Singapura',
+    stadiumCapacity: '6.000 Penonton',
+    headCoach: 'Aleksandar Ranković',
+    headCoachNationality: 'Serbia',
+    squadPhotoUrl: 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=800&q=80',
+    preferredFormation: '4-2-3-1 Counter Wingers',
+    squadMarketValue: 'Rp 128.0 Miliar',
+    tacticalStyle: 'Serangan balik terstruktur lewat sayap cepat Maxime Lestienne & Shawal Anuar serta finishing Lennart Thy.',
+    attackRating: 85,
+    defenseRating: 81,
+    tacticalFlexibility: 84,
+    strengths: [
+      { title: 'Efektivitas Kandang Lapangan Sintetis', rating: 86, description: 'Sangat agresif saat bermain di Jalan Besar Stadium.' },
+    ],
+    weaknesses: [
+      'Rentan kehilangan kendali lini tengah saat dipaksa bertahan rendah.',
+    ],
+    keyPlayers: [
+      { name: 'Lennart Thy', position: 'Penyerang Tengah (CF)', number: 9, marketValue: 'Rp 8.5 M', keyStat: 'Brace vs PERSIB (10 Des)', avatarUrl: 'https://ui-avatars.com/api/?name=Lennart+Thy&background=0369a1&color=ffffff&bold=true&size=256' },
+      { name: 'Bailey Wright', position: 'Bek Tengah (CB)', number: 26, marketValue: 'Rp 7.5 M', keyStat: 'Komandan Lini Belakang', avatarUrl: 'https://ui-avatars.com/api/?name=Bailey+Wright&background=0369a1&color=ffffff&bold=true&size=256' },
+    ],
+    headToHeadVsPersib: {
+      lastMeetingScore: 'Lion City Sailors 3 - 0 PERSIB Bandung (MD3)',
+      lastMeetingDate: '10 Desember 2026',
+      totalWinsVsPersib: 1,
+      drawsVsPersib: 0,
+      lossesVsPersib: 0,
+      scoutingReport: 'Sailors memaksimalkan lapangan sintetis Jalan Besar lewat dua gol Lennart Thy dan gol Ilhan Fandi.',
+    },
+    verifiedBy: 'ASEAN Club Championship Shopee Cup 2026/2027 Verified Scouting',
+  },
+  'PKR Svay Rieng': {
+    id: 'pkr-svay-rieng',
+    name: 'Preah Khan Reach Svay Rieng FC',
+    shortName: 'PKR Svay Rieng',
+    nickname: 'Blue Swords',
+    logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/72710.png',
+    city: 'Svay Rieng / Phnom Penh, Kamboja',
+    foundedYear: 1997,
+    stadium: 'Morodok Techo National Stadium, Phnom Penh',
+    stadiumCapacity: '60.000 Penonton',
+    headCoach: 'Pep Muñoz',
+    headCoachNationality: 'Spanyol',
+    squadPhotoUrl: 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=800&q=80',
+    preferredFormation: '4-3-3 Direct Wing Attack',
+    squadMarketValue: 'Rp 48.0 Miliar',
+    tacticalStyle: 'Mengandalkan kreator Bounphachan Bounkong dan kontingen Brasil untuk serangan langsung vertikal.',
+    attackRating: 78,
+    defenseRating: 75,
+    tacticalFlexibility: 77,
+    strengths: [
+      { title: 'Kreativitas Bounphachan Bounkong', rating: 82, description: 'Ancaman utama dari bola mati dan sepakan jarak jauh.' },
+    ],
+    weaknesses: [
+      'Kedalaman lini belakang mudah ditembus oleh rotasi posisi penyerang lawan.',
+    ],
+    keyPlayers: [
+      { name: 'Bounphachan Bounkong', position: 'Gelandang Serang (AM)', number: 10, marketValue: 'Rp 3.8 M', keyStat: '2 Gol Shopee Cup', avatarUrl: 'https://ui-avatars.com/api/?name=Bounkong&background=2563eb&color=ffffff&bold=true&size=256' },
+      { name: 'Vireak Dara', position: 'Penjaga Gawang (GK)', number: 27, marketValue: 'Rp 2.8 M', keyStat: 'Kiper Utama Kamboja', avatarUrl: 'https://ui-avatars.com/api/?name=Vireak+Dara&background=2563eb&color=ffffff&bold=true&size=256' },
+    ],
+    headToHeadVsPersib: {
+      lastMeetingScore: 'Jadwal MD5 Phnom Penh (25 Februari 2027)',
+      lastMeetingDate: '25 Februari 2027',
+      totalWinsVsPersib: 0,
+      drawsVsPersib: 0,
+      lossesVsPersib: 0,
+      scoutingReport: 'PERSIB dijadwalkan bertandang ke Phnom Penh pada Matchday 5 Grup B.',
+    },
+    verifiedBy: 'ASEAN Club Championship Shopee Cup 2026/2027 Verified Scouting',
+  },
+  'Cong An Ha Noi': {
+    id: 'cong-an-ha-noi',
+    name: 'Công An Hà Nội FC (CAHN)',
+    shortName: 'CAHN FC',
+    nickname: 'The Police',
+    logoUrl: 'https://img.a.transfermarkt.technology/wappen/head/92150.png',
+    city: 'Hanoi, Vietnam',
+    foundedYear: 1956,
+    stadium: 'Hang Day Stadium, Hanoi',
+    stadiumCapacity: '22.500 Penonton',
+    headCoach: 'Alexandré Pölking',
+    headCoachNationality: 'Jerman / Brasil',
+    squadPhotoUrl: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
+    preferredFormation: '4-2-3-1 Attacking Technical',
+    squadMarketValue: 'Rp 145.0 Miliar',
+    tacticalStyle: 'Permainan operan cepat khas Alexandré Pölking bertumpu pada Nguyễn Quang Hải, Léo Artur, dan Alan Grafite.',
+    attackRating: 88,
+    defenseRating: 82,
+    tacticalFlexibility: 86,
+    strengths: [
+      { title: 'Triplet Quang Hải - Léo Artur - Alan', rating: 90, description: 'Kombinasi teknis tinggi dengan penyelesaian akhir mematikan.' },
+    ],
+    weaknesses: [
+      'Transisi bertahan sayap kerap menyisakan ruang di belakang dua fullback agresif.',
+    ],
+    keyPlayers: [
+      { name: 'Nguyễn Quang Hải', position: 'Gelandang Serang (AM)', number: 19, marketValue: 'Rp 8.5 M', keyStat: 'Kapten Timnas Vietnam', avatarUrl: 'https://ui-avatars.com/api/?name=Quang+Hai&background=b91c1c&color=ffffff&bold=true&size=256' },
+      { name: 'Léo Artur', position: 'Penyerang Sayap (RW)', number: 10, marketValue: 'Rp 9.0 M', keyStat: '2 Gol & 1 Assist Shopee Cup', avatarUrl: 'https://ui-avatars.com/api/?name=Leo+Artur&background=b91c1c&color=ffffff&bold=true&size=256' },
+    ],
+    headToHeadVsPersib: {
+      lastMeetingScore: 'Jadwal MD6 GBLA (4 Maret 2027)',
+      lastMeetingDate: '4 Maret 2027',
+      totalWinsVsPersib: 0,
+      drawsVsPersib: 0,
+      lossesVsPersib: 0,
+      scoutingReport: 'Duel penentuan tiket Semifinal Grup B Shopee Cup di Stadion GBLA Bandung.',
+    },
+    verifiedBy: 'ASEAN Club Championship Shopee Cup 2026/2027 Verified Scouting',
+  },
 };
 
 export function getClubProfile(teamName: string, standingRow?: LeagueStandingRow): ClubAnalysisProfile {
@@ -4839,19 +5075,20 @@ export function getClubProfile(teamName: string, standingRow?: LeagueStandingRow
     return OFFICIAL_CLUB_PROFILES_2026_2027['Persib'];
   }
 
+  const cleanInput = teamName.replace(/\s*\([^)]*\)/g, '').trim();
   // Exact or partial name match
   for (const [key, profile] of Object.entries(OFFICIAL_CLUB_PROFILES_2026_2027)) {
     if (
-      teamName.toLowerCase().includes(key.toLowerCase()) ||
-      key.toLowerCase().includes(teamName.toLowerCase()) ||
-      profile.name.toLowerCase().includes(teamName.toLowerCase())
+      cleanInput.toLowerCase().includes(key.toLowerCase()) ||
+      key.toLowerCase().includes(cleanInput.toLowerCase()) ||
+      profile.name.toLowerCase().includes(cleanInput.toLowerCase())
     ) {
       return profile;
     }
   }
 
   // Fallback dynamic profile generator for any other club in standings
-  const cleanName = teamName.replace(/\s(FC|Banten|Samarinda|Surabaya|Jakarta|Kediri|Makassar)/gi, '').trim();
+  const cleanName = cleanInput.replace(/\s(FC|Banten|Samarinda|Surabaya|Jakarta|Kediri|Makassar)/gi, '').trim();
   const rank = standingRow ? standingRow.rank : 9;
   const played = standingRow ? standingRow.played : 8;
   const points = standingRow ? standingRow.points : 10;
@@ -5251,22 +5488,6 @@ export const TOP_SCORERS_2026_2027: Record<'liga1' | 'acl2' | 'shopee', TopScore
     },
     {
       rank: 11,
-      playerId: 'peralta-10',
-      playerName: 'Mariano Peralta',
-      clubName: 'PERSIB Bandung',
-      clubLogo: 'https://upload.wikimedia.org/wikipedia/id/8/83/Persib_Bandung_logo.svg',
-      isPersib: true,
-      position: 'RW (Winger)',
-      avatarUrl: 'https://img.a.transfermarkt.technology/portrait/header/748602-1771091732.jpg',
-      matches: 2,
-      goals: 1,
-      assists: 1,
-      minutesPlayed: 145,
-      penalties: 0,
-      tournament: 'shopee',
-    },
-    {
-      rank: 13,
       playerId: 'uilliam-94',
       playerName: 'Uilliam Barros',
       clubName: 'PERSIB Bandung',
