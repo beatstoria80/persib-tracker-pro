@@ -2147,6 +2147,10 @@ export async function fetchOfficialYouTubeMatchMedia(
   if (/\b(runner-up|undian|tba|menunggu)\b/i.test(oppRaw)) return null;
 
   const oppToken = oppRaw.split(/\s+/)[0].toLowerCase();
+  // // REFACTOR: Dukung alias klub lawan populer (misal "JDT" untuk Johor Darul Ta'zim pada 17 Des)
+  const oppAliases = oppToken === 'johor' ? ['johor', 'jdt'] : [oppToken];
+  const matchesOpponentAlias = (textLower: string): boolean =>
+    oppAliases.some((alias) => textLower.includes(alias));
   const cached = youtubeMediaCache.get(fixture.id);
   if (cached && Date.now() - cached.timestamp < YOUTUBE_MEDIA_TTL_MS) {
     return cached.data;
@@ -2181,8 +2185,9 @@ export async function fetchOfficialYouTubeMatchMedia(
 
   const forbiddenNoiseRegex =
     /\b(pes\s*\d*|efootball|fifa\s*\d*|fc\s*2[456]|gameplay|simulasi|prediksi|cara nonton|link live|live streaming|react|reaction)\b/i;
+  // // REFACTOR: Sertakan kanal GTV Sports resmi untuk liputan Shopee Cup ASEAN
   const officialChannelRegex =
-    /^(indosiar|persib|persib tv|official\s+\w+|official\s+inews|inews|rcti|rcti\s+sports|the\s+afc\s+hub|afc|asean\s+united|vidio|i\.?league|liga\s*1|vision\+)/i;
+    /^(indosiar|persib|persib tv|official\s+\w+|official\s+inews|inews|rcti|rcti\s+sports|gtv|gtv\s+sports|the\s+afc\s+hub|afc|asean\s+united|vidio|i\.?league|liga\s*1|vision\+)/i;
 
   const scoreStrA =
     typeof fixture.homeScore === 'number' && typeof fixture.awayScore === 'number'
@@ -2205,7 +2210,7 @@ export async function fetchOfficialYouTubeMatchMedia(
     if (item.kind !== 'video') continue;
     const tLow = foldDiacritics(item.title);
     if (forbiddenNoiseRegex.test(tLow)) continue;
-    if (!tLow.includes('persib') || !tLow.includes(oppToken)) continue;
+    if (!tLow.includes('persib') || !matchesOpponentAlias(tLow)) continue;
 
     let pts = 0;
     if (officialChannelRegex.test(item.channel.trim())) pts += 80;
@@ -2239,12 +2244,12 @@ export async function fetchOfficialYouTubeMatchMedia(
       const tLow = foldDiacritics(item.title);
       if (forbiddenNoiseRegex.test(tLow) || isWrongSeasonYear(tLow)) continue;
       if (!tLow.includes(pLast)) continue;
-      if (!tLow.includes('persib') && !tLow.includes(oppToken)) continue;
+      if (!tLow.includes('persib') && !matchesOpponentAlias(tLow)) continue;
 
       let pts = 0;
       if (item.kind === 'short') pts += 35;
       if (/\bgol\b|\bgoal\b|\bgoool\b/.test(tLow)) pts += 25;
-      if (tLow.includes('persib') && tLow.includes(oppToken)) pts += 20;
+      if (tLow.includes('persib') && matchesOpponentAlias(tLow)) pts += 20;
       if (officialChannelRegex.test(item.channel.trim())) pts += 45;
       if (scoreStrA && (tLow.includes(scoreStrA) || tLow.includes(scoreStrB))) pts += 10;
 
