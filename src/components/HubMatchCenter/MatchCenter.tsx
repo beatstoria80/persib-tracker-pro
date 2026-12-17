@@ -96,9 +96,31 @@ function pitchPlayerNameMatches(candidate?: string, target?: string): boolean {
   const tTokens = tClean.split(' ').filter(Boolean);
   const cLast = cTokens[cTokens.length - 1] || '';
   const tLast = tTokens[tTokens.length - 1] || '';
-  const commonLast = new Set(['putra', 'pratama', 'maulana', 'silva', 'junior', 'aziz', 'saputra']);
+  const commonTokens = new Set([
+    'putra',
+    'pratama',
+    'maulana',
+    'silva',
+    'junior',
+    'aziz',
+    'saputra',
+    'muhammad',
+    'mohammad',
+    'ahmad',
+    'abdul',
+    'da',
+    'de',
+  ]);
 
-  if (cLast.length >= 4 && tLast.length >= 4 && cLast === tLast && !commonLast.has(cLast)) {
+  if (cLast.length >= 4 && tLast.length >= 4 && cLast === tLast && !commonTokens.has(cLast)) {
+    return true;
+  }
+
+  // // REFACTOR: Tangani nama resmi yang terpotong 2 kata pada koordinat 2D (mis. "Muhammad Rezaldi" vs "Rezaldi Hehanussa")
+  const hasDistinctSharedToken = cTokens.some(
+    (tok) => tok.length >= 5 && !commonTokens.has(tok) && tTokens.includes(tok)
+  );
+  if (hasDistinctSharedToken) {
     return true;
   }
   return false;
@@ -531,11 +553,13 @@ function LiveDualFormationPitch({
 
     for (const ev of allSubEvents) {
       if (ev.team === persibSide) {
-        const outIdx = basePersibPos.findIndex(
-          (slot) =>
-            (ev.subOut && pitchPlayerNameMatches(slot.name, ev.subOut)) ||
-            (!ev.subOut && false)
-        );
+        const outIdx = basePersibPos.findIndex((slot) => {
+          if (!ev.subOut) return false;
+          if (pitchPlayerNameMatches(slot.name, ev.subOut)) return true;
+          const byNum =
+            slot.number > 0 ? players.find((p) => p.number === slot.number) : undefined;
+          return byNum ? pitchPlayerNameMatches(byNum.name, ev.subOut) : false;
+        });
         if (outIdx >= 0) {
           const outSlot = basePersibPos[outIdx];
           const outgoingFull =
@@ -860,8 +884,13 @@ function LiveDualFormationPitch({
         {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
           renderedPersibPositions.map((pos) => {
             const fullPlayer = findPersibPlayer(pos.name, pos.number);
-            const hasScored = playerMatchesScorer(pos.name, matchScorers);
-            const liveBadge = getLiveEventBadgeForPlayer(pos.name, currentFixture.detailedEvents);
+            // // REFACTOR: Gunakan nama penuh pemain untuk mencocokkan event gol, kartu, & badge pergantian
+            const eventMatchName = fullPlayer?.name || pos.name;
+            const hasScored = playerMatchesScorer(eventMatchName, matchScorers);
+            const liveBadge = getLiveEventBadgeForPlayer(
+              eventMatchName,
+              currentFixture.detailedEvents
+            );
             const matchedPersibProfile =
               currentFixture.persibLineup?.startingXI?.find(
                 (lp) =>
