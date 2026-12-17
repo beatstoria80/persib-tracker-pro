@@ -29,6 +29,7 @@ import {
   MatchStatsSummary,
 } from '@/types/club';
 import {
+  clearPersistedFixturePatch,
   getPersistedFixturePatch,
   savePersistedFixturePatch,
 } from '@/lib/live-match-store';
@@ -301,6 +302,25 @@ export function selectPriorityTargetFixture(
   const enriched = fixtures.map((f) => {
     const persisted = getPersistedFixturePatch(f.id);
     if (!persisted || f.status === 'FINISHED') return f;
+    // // REFACTOR: Jangan pernah muat status LIVE/FINISHED tersimpan bila jadwal kick-off masih >15 menit di masa depan (cegah racun pra-laga hari ini)
+    const isPreKickoff = f.status === 'SCHEDULED' && isFixtureInFuture(f.date, f.time, now);
+    if (isPreKickoff) {
+      return {
+        ...f,
+        status: 'SCHEDULED' as const,
+        homeScore: undefined,
+        awayScore: undefined,
+        opponentSquad:
+          persisted.lineupVerified && persisted.opponentSquad?.startingXI?.length
+            ? persisted.opponentSquad
+            : f.opponentSquad,
+        persibLineup: persisted.lineupVerified ? persisted.persibLineup || f.persibLineup : f.persibLineup,
+        persibFormation: persisted.lineupVerified ? persisted.persibFormation || f.persibFormation : f.persibFormation,
+        opponentFormation: persisted.lineupVerified ? persisted.opponentFormation || f.opponentFormation : f.opponentFormation,
+        lineupVerified: persisted.lineupVerified ?? f.lineupVerified,
+        lineupStatusLabel: persisted.lineupVerified ? persisted.lineupStatusLabel || f.lineupStatusLabel : f.lineupStatusLabel,
+      };
+    }
     return {
       ...f,
       status: persisted.status,
@@ -2227,7 +2247,8 @@ const groqWebStatsCache = new Map<string, GroqWebStatsCacheEntry>();
 async function callGroqWebCollectorJson<T>(
   apiKey: string,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  timeoutMs = 14000
 ): Promise<T | null> {
   if (!apiKey || apiKey.length <= 20 || apiKey.includes('placeholder')) return null;
   const webModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
@@ -2235,7 +2256,7 @@ async function callGroqWebCollectorJson<T>(
   for (const webModel of webModels) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 9000);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         signal: controller.signal,
@@ -2493,9 +2514,10 @@ export async function fetchSquadMedicalAndDisciplinaryRss(
     return cachedSquadMedicalRss.headlines;
   }
 
+  // // REFACTOR: Gunakan filter when:10d & validasi pubDate agar berita cedera Aug/Sep/Oct tidak bercampur dengan status medis 14 hari terakhir
   const queries = [
-    '"PERSIB" (cedera OR pemulihan OR latihan terpisah OR absen OR sanksi OR skorsing OR komdis OR kartu merah OR akumulasi) 2026',
-    '"PERSIB Bandung" (kondisi pemain OR skuad terbaru OR siap tampil OR menepi) 2026',
+    '"PERSIB" (cedera OR pemulihan OR latihan terpisah OR gegar otak OR absen OR sanksi OR skorsing OR komdis) when:10d',
+    '"PERSIB" ("Igor Tolic" OR "kondisi pemain" OR "siap tampil" OR "skuad" OR menepi) when:7d',
   ];
 
   const feedUrls = [
@@ -2504,18 +2526,19 @@ export async function fetchSquadMedicalAndDisciplinaryRss(
         `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=id&gl=ID&ceid=ID:id`
     ),
     `https://www.bing.com/news/search?q=${encodeURIComponent(
-      'PERSIB Bandung cedera sanksi skorsing pemain 2026'
+      'PERSIB Bandung cedera pemulihan pemain Desember 2026'
     )}&format=rss`,
   ];
 
-  const collected: string[] = [];
+  const collectedWithTs: Array<{ entry: string; ts: number }> = [];
   const seen = new Set<string>();
+  const cutoffMs = Date.now() - 14 * 24 * 3600 * 1000;
 
   await Promise.all(
     feedUrls.map(async (url) => {
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4500);
+        const timeout = setTimeout(() => controller.abort(), 5000);
         const res = await fetch(url, {
           signal: controller.signal,
           headers: { 'User-Agent': 'PersibTrackerPro/1.0' },
@@ -2525,18 +2548,25 @@ export async function fetchSquadMedicalAndDisciplinaryRss(
         if (!res.ok) return;
         const xml = await res.text();
         const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
-        for (const item of items.slice(0, 8)) {
+        for (const item of items.slice(0, 12)) {
           const titleMatch = item.match(/<title>([\s\S]*?)<\/title>/i);
           const pubMatch = item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
           const title = titleMatch ? cleanRssTagText(titleMatch[1]) : '';
           const pubDate = pubMatch ? cleanRssTagText(pubMatch[1]) : '';
           if (!title || !/persib/i.test(title)) continue;
+          const parsedPubTs = pubDate ? Date.parse(pubDate) : NaN;
+          if (!Number.isNaN(parsedPubTs) && parsedPubTs < cutoffMs) {
+            continue;
+          }
           const dateTag = pubDate ? pubDate.slice(0, 16) : '';
           const entry = dateTag ? `[${dateTag}] ${title}` : title;
           const key = title.toLowerCase().slice(0, 64);
           if (!seen.has(key)) {
             seen.add(key);
-            collected.push(entry);
+            collectedWithTs.push({
+              entry,
+              ts: Number.isNaN(parsedPubTs) ? Date.now() : parsedPubTs,
+            });
           }
         }
       } catch {
@@ -2545,7 +2575,8 @@ export async function fetchSquadMedicalAndDisciplinaryRss(
     })
   );
 
-  const trimmed = collected.slice(0, 12);
+  collectedWithTs.sort((a, b) => b.ts - a.ts);
+  const trimmed = collectedWithTs.slice(0, 14).map((x) => x.entry);
   cachedSquadMedicalRss = { headlines: trimmed, timestamp: Date.now() };
   return trimmed;
 }
@@ -2588,7 +2619,8 @@ ATURAN ANTI-HALUSINASI KETAT:
 1. HANYA laporkan pemain yang benar-benar ada pada daftar skuad PERSIB yang diberikan.
 2. JANGAN mengarang cedera atau skorsing. Hanya laporkan status non-fit atau sanksi JIKA MASIH AKTIF pada tanggal ${nowWibDateStr} (maksimal berita 14 hari terakhir dan BUKAN hukuman bulan lalu yang sudah tuntas).
 3. Jika berita menyatakan pemain telah PULIH atau SELESAI menjalani sanksi ("kembali aktif setelah sanksi", "selesai hukuman", "siap tampil"), WAJIB kirim fitnessStatus: "fit" dan disciplinaryStatus: "cleared" — JANGAN kirim red_card_suspended untuk sanksi yang sudah lewat.
-4. Kembalikan HANYA JSON murni berbentuk:
+4. Bedakan cedera pemain PERSIB dengan cedera pemain klub lawan (misal Persebaya / PSS / JDT) atau klub luar negeri.
+5. Kembalikan HANYA JSON murni berbentuk:
 {
   "updates": [
     {
@@ -2615,10 +2647,16 @@ ${latestMatchesSummary}
 Headline Berita Medis & Disiplin PERSIB (RSS Live):
 ${medicalRssHeadlines.length > 0 ? medicalRssHeadlines.join('\n') : 'Tidak ada headline RSS khusus; lakukan browser_search langsung untuk status cedera/skorsing pemain PERSIB terkini.'}
 
-Cari status medis (cedera/latihan terpisah/pulih) dan status sanksi kartu/Komdis pemain PERSIB per ${nowWibDateStr}.`
+Cari status medis (cedera/latihan terpisah/pulih) dan status sanksi kartu/Komdis pemain PERSIB per ${nowWibDateStr}.`,
+    15000
   );
 
-  const validUpdates: SquadAiStatusUpdate[] = Array.isArray(parsed?.updates)
+  // // REFACTOR: Jangan timpa cache status skuad sebelumnya dengan array kosong bila browser_search sedang timeout (parsed === null)
+  if (!parsed) {
+    return cachedGroqWebSquadUpdates?.updates || [];
+  }
+
+  const validUpdates: SquadAiStatusUpdate[] = Array.isArray(parsed.updates)
     ? parsed.updates.filter(
         (u): u is SquadAiStatusUpdate =>
           Boolean(u && typeof u.playerName === 'string' && u.playerName.trim().length >= 3)
@@ -4007,9 +4045,44 @@ export function verifyAndHealAllFixtures(
   return baseFixtures.map((f) => {
     const fixture = { ...f };
 
+    // // REFACTOR: Guard ketat sebelum memuat persisted store — laga berjadwal yang belum kick-off (>15m lagi, termasuk hari ini) TIDAK BOLEH mewarisi skor/status LIVE/FINISHED
+    const isPreKickoffBaseline =
+      f.status === 'SCHEDULED' && isFixtureInFuture(fixture.date, f.time, nowDate);
+    const parsedBaseKickoff = parseIndonesianFixtureDate(fixture.date, f.time);
+    const diffBaseMinutes = parsedBaseKickoff
+      ? Math.floor((nowDate.getTime() - parsedBaseKickoff.getTime()) / 60000)
+      : 0;
+
     // 0. Merge persisted Free API snapshot (Groq / Google News RSS / SerpApi) if available
     const persisted = getPersistedFixturePatch(f.id);
-    if (persisted && fixture.status !== 'FINISHED') {
+    if (isPreKickoffBaseline) {
+      if (persisted && (persisted.status === 'LIVE' || persisted.status === 'FINISHED')) {
+        clearPersistedFixturePatch(f.id);
+      }
+      fixture.status = 'SCHEDULED';
+      fixture.homeScore = undefined;
+      fixture.awayScore = undefined;
+      fixture.time = f.time;
+      fixture.events = undefined;
+      fixture.detailedEvents = undefined;
+      fixture.statsSummary = undefined;
+      fixture.aggregateScore = undefined;
+      fixture.youtubeHighlightId = undefined;
+      fixture.videoHighlightUrl = undefined;
+      fixture.scorers = undefined;
+      if (persisted && persisted.lineupVerified && diffBaseMinutes >= -75) {
+        if (persisted.opponentSquad?.startingXI?.length) {
+          fixture.opponentSquad = persisted.opponentSquad;
+        }
+        if (persisted.persibLineup?.startingXI?.length) {
+          fixture.persibLineup = persisted.persibLineup;
+        }
+        if (persisted.persibFormation) fixture.persibFormation = persisted.persibFormation;
+        if (persisted.opponentFormation) fixture.opponentFormation = persisted.opponentFormation;
+        fixture.lineupVerified = true;
+        if (persisted.lineupStatusLabel) fixture.lineupStatusLabel = persisted.lineupStatusLabel;
+      }
+    } else if (persisted && fixture.status !== 'FINISHED') {
       fixture.status = persisted.status;
       if (typeof persisted.homeScore === 'number') fixture.homeScore = persisted.homeScore;
       if (typeof persisted.awayScore === 'number') fixture.awayScore = persisted.awayScore;
@@ -4119,14 +4192,22 @@ export function verifyAndHealAllFixtures(
       return fixture;
     }
 
-    // 4. GUARD KETAT LAGA MASA DEPAN (Future Matches):
+    // 4. GUARD KETAT LAGA MASA DEPAN & PRA-KICKOFF HARI INI (berlaku kapan pun sebelum kick-off, bukan hanya tanggal besok):
     const isToday = isFixtureTodayWib(fixture.date, nowDate);
-    const isFutureStrict = !isToday && isFixtureInFuture(fixture.date, f.time, nowDate);
+    const isFutureStrict = isPreKickoffBaseline || isFixtureInFuture(fixture.date, f.time, nowDate);
 
     if (isFutureStrict) {
       fixture.status = 'SCHEDULED';
       fixture.homeScore = undefined;
       fixture.awayScore = undefined;
+      fixture.time = f.time;
+      fixture.events = undefined;
+      fixture.detailedEvents = undefined;
+      fixture.statsSummary = undefined;
+      fixture.aggregateScore = undefined;
+      fixture.youtubeHighlightId = undefined;
+      fixture.videoHighlightUrl = undefined;
+      fixture.scorers = undefined;
 
       const isPostponed = relevantHeadlines.some((hl) => {
         const lower = hl.toLowerCase();
@@ -5174,7 +5255,15 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
   // 3a. Terapkan fakta resmi I-League (skor, statistik lengkap, gol, kartu linimasa) sebelum inferensi Groq
   if (officialMatchSummary) {
     const officialTarget = dynamicFixtures.find((f) => f.id === officialMatchSummary.matchId);
-    if (officialTarget) {
+    const officialBaseline = officialTarget
+      ? VERIFIED_FIXTURES_2026_2027.find((b) => b.id === officialTarget.id)
+      : undefined;
+    const isOfficialPreKickoff = Boolean(
+      officialTarget &&
+        officialBaseline?.status === 'SCHEDULED' &&
+        isFixtureInFuture(officialTarget.date, officialBaseline.time, now)
+    );
+    if (officialTarget && !isOfficialPreKickoff) {
       officialTarget.status = officialMatchSummary.status;
       if (typeof officialMatchSummary.homeScore === 'number') {
         officialTarget.homeScore = officialMatchSummary.homeScore;
@@ -5210,16 +5299,27 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
   if (serpApiSnapshot && serpApiSnapshot.matchedSpotlight) {
     const targetHero = dynamicFixtures.find((f) => f.id === serpApiSnapshot.matchId);
     if (targetHero) {
-      targetHero.status = serpApiSnapshot.status;
-      if (serpApiSnapshot.status === 'SCHEDULED') {
+      const heroBase = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === targetHero.id);
+      const isTargetPreKickoff = Boolean(
+        heroBase?.status === 'SCHEDULED' && isFixtureInFuture(targetHero.date, heroBase.time, now)
+      );
+      if (isTargetPreKickoff && serpApiSnapshot.status !== 'SCHEDULED') {
+        // // REFACTOR: Jangan pernah biarkan status LIVE/FINISHED pra-kickoff lolos — tahan sebagai SCHEDULED sampai -15 menit kick-off
+        targetHero.status = 'SCHEDULED';
         targetHero.homeScore = undefined;
         targetHero.awayScore = undefined;
       } else {
-        if (typeof serpApiSnapshot.homeScore === 'number') {
-          targetHero.homeScore = serpApiSnapshot.homeScore;
-        }
-        if (typeof serpApiSnapshot.awayScore === 'number') {
-          targetHero.awayScore = serpApiSnapshot.awayScore;
+        targetHero.status = serpApiSnapshot.status;
+        if (serpApiSnapshot.status === 'SCHEDULED') {
+          targetHero.homeScore = undefined;
+          targetHero.awayScore = undefined;
+        } else {
+          if (typeof serpApiSnapshot.homeScore === 'number') {
+            targetHero.homeScore = serpApiSnapshot.homeScore;
+          }
+          if (typeof serpApiSnapshot.awayScore === 'number') {
+            targetHero.awayScore = serpApiSnapshot.awayScore;
+          }
         }
       }
       if (serpApiSnapshot.liveMinute) {
@@ -5307,18 +5407,25 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
   const heroOppKeywords = extractSafeOpponentKeywords(preHeroOppRaw);
   const conflictOppTokens = collectConflictingOpponentTokens(preHeroMatch, dynamicFixtures);
   // // REFACTOR: Isolasi konteks headline & paragraf artikel ketat ke preHeroMatch agar berita Liga 1 (misal PSS Sleman 4-2) tidak pernah bocor ke Shopee Cup
+  const isHeroPreKickoffWindow = Boolean(
+    preHeroMatch.status === 'SCHEDULED' &&
+      (isFixtureInFuture(preHeroMatch.date, preHeroMatch.time, now) || heroDiffMin < -15)
+  );
   const isolatedHeroHeadlines = liveGoogleHeadlines.filter((hl) => {
     const low = hl.toLowerCase();
     const mentionsConflict = conflictOppTokens.some((tok) => low.includes(tok));
     if (mentionsConflict) return false;
     return heroOppKeywords.length === 0 || heroOppKeywords.some((kw) => low.includes(kw));
   });
+  // // REFACTOR: Paragraf artikel wajib mengandung kata kunci lawan aktif agar laporan laga lain (mis. Shan United 6-0) tidak terbaca saat inferensi
   const isolatedHeroParagraphs = richReportParagraphs.filter((para) => {
     const low = para.toLowerCase();
-    return !conflictOppTokens.some((tok) => low.includes(tok));
+    const mentionsConflict = conflictOppTokens.some((tok) => low.includes(tok));
+    if (mentionsConflict) return false;
+    return heroOppKeywords.length === 0 || heroOppKeywords.some((kw) => low.includes(kw));
   });
 
-  if (apiKey && apiKey.length > 20 && !apiKey.includes('placeholder')) {
+  if (!isHeroPreKickoffWindow && apiKey && apiKey.length > 20 && !apiKey.includes('placeholder')) {
     try {
       const collectorSystemPrompt = `Kamu adalah Groq Autonomous Live Collector Agent resmi PERSIB Bandung musim 2026/2027.
 TUGAS UTAMA: Mengekstrak status resmi pertandingan (LIVE / FINISHED / SCHEDULED), menit resmi, skor real-time, daftar gol (PERSIB maupun lawan), assist faktual, kartu, dan sorotan pertandingan dari Google News RSS, Bing News RSS, serta kutipan laporan pertandingan di bawah secara akurat dan tanpa halusinasi.
@@ -5516,8 +5623,8 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
             );
 
             const isHeroStrictFuture =
-              !isFixtureTodayWib(targetFix.date, now) &&
-              isFixtureInFuture(targetFix.date, targetFix.time, now);
+              baselineHero?.status === 'SCHEDULED' &&
+              isFixtureInFuture(targetFix.date, baselineHero.time, now);
 
             // // REFACTOR: Tolak hasil inferensi Groq jika menyebut klub lawan lain (kebocoran konteks) atau mencoba menimpa laga FINISHED yang sudah terverifikasi skor & event-nya
             const combinedGroqText = [
@@ -5551,11 +5658,6 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
                 targetFix.status = 'SCHEDULED';
                 targetFix.homeScore = undefined;
                 targetFix.awayScore = undefined;
-                if (parsed.highlights && parsed.highlights.length > 0) {
-                  targetFix.highlights = Array.from(
-                    new Set([...(targetFix.highlights || []), ...parsed.highlights])
-                  ).slice(0, 5);
-                }
               } else {
                 const hasNumericScores =
                   typeof parsedHome === 'number' && typeof parsedAway === 'number';
@@ -5820,9 +5922,12 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
 
               const target = candidates[0];
               if (target) {
-                const isTargetStrictFuture =
-                  !isFixtureTodayWib(target.date, now) &&
-                  isFixtureInFuture(target.date, target.time, now);
+                const targetBaseline = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === target.id);
+                const isTargetStrictFuture = isFixtureInFuture(
+                  target.date,
+                  targetBaseline?.time || target.time,
+                  now
+                );
                 if (isTargetStrictFuture) {
                   target.status = 'SCHEDULED';
                   target.homeScore = undefined;

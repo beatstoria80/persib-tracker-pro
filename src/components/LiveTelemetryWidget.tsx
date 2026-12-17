@@ -16,6 +16,8 @@ import {
   Flame,
 } from 'lucide-react';
 
+import { isFixtureInFuture } from '@/lib/groq-collector';
+
 interface LiveTelemetryWidgetProps {
   currentFixture: MatchFixture | null;
 }
@@ -114,11 +116,26 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
       ? multiCompetitionFeeds
       : DEFAULT_COMPETITION_FEEDS;
 
+  // // REFACTOR: Urutkan prioritas feed mengikuti turnamen aktif agar saat membuka Shopee Cup tidak menampilkan berita BRI Super League secara tiba-tiba
+  const activeCompLabel: FeedNewsItem['competition'] =
+    activeTournament === 'shopee_cup'
+      ? 'Shopee Cup'
+      : activeTournament === 'acl2'
+      ? 'ACL Two'
+      : 'Super League';
+  const prioritizedFeeds = [...rawFeeds].sort((a, b) => {
+    const aMatch = a.competition === activeCompLabel ? 0 : 1;
+    const bMatch = b.competition === activeCompLabel ? 0 : 1;
+    return aMatch - bMatch;
+  });
+
   // Filter berdasarkan kompetisi terpilih
   const displayFeeds =
     selectedCompFilter === 'all'
-      ? rawFeeds
-      : rawFeeds.filter((item) => item.competition === selectedCompFilter);
+      ? isMaximized
+        ? prioritizedFeeds
+        : prioritizedFeeds.filter((item) => item.competition === activeCompLabel)
+      : prioritizedFeeds.filter((item) => item.competition === selectedCompFilter);
 
   // Auto-rotate / update otomatis feed random setiap 10 detik
   useEffect(() => {
@@ -140,8 +157,11 @@ export function LiveTelemetryWidget({ currentFixture }: LiveTelemetryWidgetProps
       ? 'ACL Two 2026/27'
       : 'Shopee Cup ASEAN';
 
-  const isLive = currentFixture?.status === 'LIVE';
-  const isFinished = currentFixture?.status === 'FINISHED';
+  const isPreKickoff = currentFixture
+    ? isFixtureInFuture(currentFixture.date, currentFixture.time)
+    : false;
+  const isLive = !isPreKickoff && currentFixture?.status === 'LIVE';
+  const isFinished = !isPreKickoff && currentFixture?.status === 'FINISHED';
 
   const homeName = currentFixture ? formatMobileClubName(currentFixture.homeTeam) : 'PERSIB';
   const awayName = currentFixture ? formatMobileClubName(currentFixture.awayTeam) : 'Lawan';

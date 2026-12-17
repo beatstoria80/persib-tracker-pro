@@ -24,7 +24,7 @@ import {
   FINANCIAL_OVERVIEW_2026_2027,
   TOP_SCORERS_2026_2027,
 } from '@/data/persib-data';
-import { computeDynamicPlayerStats } from '@/lib/groq-collector';
+import { computeDynamicPlayerStats, isFixtureInFuture } from '@/lib/groq-collector';
 
 export type AppThemeState = 'minimal' | 'pro';
 export type ActiveHub = 'match-center' | 'roster' | 'transparency' | 'ai-chat';
@@ -187,8 +187,8 @@ interface ClubTrackerContextType {
   setIsVideoPopupSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
-// // REFACTOR: Naikkan versi storage key browser ke v4 untuk membersihkan cache fixture Shopee MD3/RSS lama di perangkat pengguna
-const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v4';
+// // REFACTOR: Naikkan versi storage key browser ke v5 dan bersihkan cache v4 untuk membuang data pra-kickoff yang sempat teracuni
+const COLLECTED_FIXTURES_STORAGE_KEY = 'persib_collected_fixtures_v5';
 
 /**
  * Merges incoming dynamic fixtures with browser-persisted Free API snapshots so live & finished
@@ -201,6 +201,7 @@ function mergeAndPersistFixtures(incoming: MatchFixture[]): MatchFixture[] {
     localStorage.removeItem('persib_collected_fixtures_v1');
     localStorage.removeItem('persib_collected_fixtures_v2');
     localStorage.removeItem('persib_collected_fixtures_v3');
+    localStorage.removeItem('persib_collected_fixtures_v4');
     const raw = localStorage.getItem(COLLECTED_FIXTURES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, Partial<MatchFixture>>;
@@ -228,6 +229,24 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
 
   const nextStored: Record<string, Partial<MatchFixture>> = { ...storedMap };
   const merged = incoming.map((fix) => {
+    const isPreKickoff = fix.status === 'SCHEDULED' && isFixtureInFuture(fix.date, fix.time);
+    if (isPreKickoff) {
+      delete nextStored[fix.id];
+      return {
+        ...fix,
+        status: 'SCHEDULED' as const,
+        homeScore: undefined,
+        awayScore: undefined,
+        events: undefined,
+        detailedEvents: undefined,
+        statsSummary: undefined,
+        aggregateScore: undefined,
+        youtubeHighlightId: undefined,
+        videoHighlightUrl: undefined,
+        scorers: undefined,
+      };
+    }
+
     const saved = storedMap[fix.id];
     const cleanSavedStats = saved && !isLegacyFakeStats(saved.statsSummary) ? saved.statsSummary : undefined;
     const cleanFixStats = !isLegacyFakeStats(fix.statsSummary) ? fix.statsSummary : undefined;

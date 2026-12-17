@@ -1545,7 +1545,10 @@ export function MatchCenter() {
           <button
             onClick={() => {
               setActiveTournament('liga1');
-              // REFACTOR: Dynamically clear selection so active matchday (Pekan 9) resolves automatically
+              // // REFACTOR: Sinkronkan filter Top Skor & reset seleksi antarkompetisi saat berpindah turnamen
+              setScorerTournamentFilter('liga1');
+              setSelectedClubForIntel(null);
+              setSelectedMomentumIdx(null);
               setSelectedFixtureId(null);
             }}
             className={`py-2 px-1 rounded-xl text-xs font-black tracking-tight transition-all text-center ${
@@ -1562,7 +1565,9 @@ export function MatchCenter() {
           <button
             onClick={() => {
               setActiveTournament('acl2');
-              // REFACTOR: Dynamically clear selection so latest ACL Two match resolves automatically
+              setScorerTournamentFilter('acl2');
+              setSelectedClubForIntel(null);
+              setSelectedMomentumIdx(null);
               setSelectedFixtureId(null);
             }}
             className={`py-2 px-1 rounded-xl text-xs font-black tracking-tight transition-all text-center flex items-center justify-center gap-1 ${
@@ -1580,7 +1585,9 @@ export function MatchCenter() {
           <button
             onClick={() => {
               setActiveTournament('shopee_cup');
-              // REFACTOR: Dynamically clear selection so latest Shopee Cup match resolves automatically
+              setScorerTournamentFilter('shopee');
+              setSelectedClubForIntel(null);
+              setSelectedMomentumIdx(null);
               setSelectedFixtureId(null);
             }}
             className={`py-2 px-1 rounded-xl text-xs font-black tracking-tight transition-all text-center flex items-center justify-center gap-1 ${
@@ -2079,8 +2086,10 @@ export function MatchCenter() {
                 })()}
               </div>
 
-              {/* Compact Live Stats Strip when LIVE or FINISHED */}
-              {(currentFixture.status === 'LIVE' || currentFixture.status === 'FINISHED') && currentFixture.statsSummary && (
+              {/* Compact Live Stats Strip strictly when LIVE or FINISHED & not pre-kickoff */}
+              {!isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                (currentFixture.status === 'LIVE' || currentFixture.status === 'FINISHED') &&
+                currentFixture.statsSummary && (
                 <div className="grid grid-cols-3 gap-2 py-2.5 border-b border-slate-200 dark:border-slate-800/80 text-center text-[10px]">
                   <div>
                     <span className="block text-slate-400 text-[9px] uppercase font-bold">Penguasaan</span>
@@ -2109,21 +2118,25 @@ export function MatchCenter() {
                 <span className="truncate">{currentFixture.venue}</span>
               </div>
 
-              {/* Aggregate Score Pill if exists */}
-              {currentFixture.aggregateScore && (
-                <div
-                  className={`mt-3 p-2.5 rounded-2xl text-[11px] font-bold text-center border ${
-                    isPro
-                      ? 'bg-blue-950/40 border-blue-900/50 text-cyan-300'
-                      : 'bg-blue-50 border-blue-200 text-blue-950'
-                  }`}
-                >
-                  🏆 {currentFixture.aggregateScore}
-                </div>
-              )}
+              {/* Aggregate Score Pill only when match is LIVE/FINISHED and NOT pre-kickoff */}
+              {!isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                currentFixture.status !== 'SCHEDULED' &&
+                currentFixture.aggregateScore && (
+                  <div
+                    className={`mt-3 p-2.5 rounded-2xl text-[11px] font-bold text-center border ${
+                      isPro
+                        ? 'bg-blue-950/40 border-blue-900/50 text-cyan-300'
+                        : 'bg-blue-50 border-blue-200 text-blue-950'
+                    }`}
+                  >
+                    🏆 {currentFixture.aggregateScore}
+                  </div>
+                )}
 
-              {/* Fitur Video Gol & Cuplikan Highlight Laga */}
-              {(currentFixture.videoHighlightUrl || (currentFixture.detailedEvents && currentFixture.detailedEvents.some((e) => e.type === 'goal')) || currentFixture.status === 'FINISHED' || currentFixture.status === 'LIVE') && (
+              {/* Fitur Video Gol & Cuplikan Highlight Laga (diblokir total bila pra-kickoff) */}
+              {!isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                currentFixture.status !== 'SCHEDULED' &&
+                (currentFixture.videoHighlightUrl || (currentFixture.detailedEvents && currentFixture.detailedEvents.some((e) => e.type === 'goal')) || currentFixture.status === 'FINISHED' || currentFixture.status === 'LIVE') && (
                 <div
                   className={`mt-3 p-3 rounded-2xl border transition-all ${
                     isPro
@@ -2258,10 +2271,13 @@ export function MatchCenter() {
                   </button>
                 </div>
 
-                {/* // REFACTOR: Konsep UI/UX minimalis gaya timeline vertikal yang responsif untuk HP (Gol, Kartu, & Pergantian Pemain kedua klub tanpa tombol video yang memadati card) */}
+                {/* // REFACTOR: Konsep UI/UX minimalis gaya timeline vertikal — nol event/gol ditampilkan saat laga berjadwal belum kick-off */}
                 {heroDetailTab === 'events' && (
                   <div className="space-y-2.5">
-                    {currentFixture.detailedEvents && currentFixture.detailedEvents.length > 0 ? (
+                    {currentFixture.status !== 'SCHEDULED' &&
+                    !isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                    currentFixture.detailedEvents &&
+                    currentFixture.detailedEvents.length > 0 ? (
                       <>
                         {/* Minimalist Timeline Filter Pills */}
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -2482,7 +2498,10 @@ export function MatchCenter() {
                             })}
                         </div>
                       </>
-                    ) : currentFixture.events && currentFixture.events.length > 0 ? (
+                    ) : currentFixture.status !== 'SCHEDULED' &&
+                      !isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                      currentFixture.events &&
+                      currentFixture.events.length > 0 ? (
                       <div
                         className={`relative pl-4 ml-2 border-l-2 space-y-2 ${
                           isPro ? 'border-slate-800' : 'border-slate-200'
@@ -3050,8 +3069,11 @@ export function MatchCenter() {
                 {/* Tab 5: Detailed Match Statistics & Live Momentum Timeline */}
                 {heroDetailTab === 'stats' && (
                   <div className="space-y-3.5">
-                    {/* Live Momentum Timeline Bar Chart */}
-                    {currentFixture.liveMomentumTimeline && currentFixture.liveMomentumTimeline.length > 0 && (() => {
+                    {/* Live Momentum Timeline Bar Chart strictly when LIVE or FINISHED */}
+                    {currentFixture.status !== 'SCHEDULED' &&
+                      !isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                      currentFixture.liveMomentumTimeline &&
+                      currentFixture.liveMomentumTimeline.length > 0 && (() => {
                       const timeline = currentFixture.liveMomentumTimeline;
                       const activePoint =
                         (selectedMomentumIdx !== null && timeline[selectedMomentumIdx]) ||
@@ -3252,7 +3274,9 @@ export function MatchCenter() {
                     })()}
 
                     {/* Sofascore Dual-Bar Comparison */}
-                    {currentFixture.statsSummary ? (
+                    {currentFixture.status !== 'SCHEDULED' &&
+                    !isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                    currentFixture.statsSummary ? (
                       <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
                         {/* // REFACTOR: Warna header & bar statistik mengikuti identitas PERSIB (biru/cyan) vs lawan (rose/slate) agar tidak terbalik saat laga tandang */}
                         <div className="flex items-center justify-between text-xs font-black pb-2 border-b border-slate-200 dark:border-slate-800">
@@ -3406,7 +3430,9 @@ export function MatchCenter() {
                     )}
 
                     {/* // REFACTOR: Pencetak Gol & Kontributor Laga Resmi Terverifikasi */}
-                    {currentFixture.detailedEvents &&
+                    {currentFixture.status !== 'SCHEDULED' &&
+                      !isFixtureInFuture(currentFixture.date, currentFixture.time) &&
+                      currentFixture.detailedEvents &&
                       currentFixture.detailedEvents.filter((ev) => ev.type === 'goal').length > 0 && (
                         <div
                           className={`p-3.5 rounded-2xl border space-y-2.5 ${
@@ -3539,79 +3565,78 @@ export function MatchCenter() {
                         </div>
                       )}
 
-                    {/* // REFACTOR: Akumulasi Top Skor & Top Assist Resmi Musim 2026/2027 */}
-                    <div
-                      className={`p-3.5 rounded-2xl border space-y-3 ${
-                        isPro ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-2xs'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
-                        <div className="flex items-center gap-1.5 text-xs font-black">
-                          <Flame className="w-3.5 h-3.5 text-amber-500" />
-                          <span>Papan Peringkat Gol & Assist Klub 2026/2027</span>
-                        </div>
-                        <span className="inline-flex items-center gap-1 text-[8.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                          <Sparkles className="w-2.5 h-2.5" />
-                          <span>PT LIB & AFC Valid</span>
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        {/* Top Skor Card */}
+                    {/* // REFACTOR: Papan Top Skor terisolasi per kompetisi aktif (zero kebocoran BRI Super League ke Shopee Cup / ACL Two) */}
+                    {(() => {
+                      const compKey: 'liga1' | 'acl2' | 'shopee' =
+                        currentFixture.tournamentKey === 'shopee_cup'
+                          ? 'shopee'
+                          : currentFixture.tournamentKey === 'acl2'
+                          ? 'acl2'
+                          : 'liga1';
+                      const compTitle =
+                        compKey === 'shopee'
+                          ? 'Shopee Cup ASEAN'
+                          : compKey === 'acl2'
+                          ? 'ACL Two Asia'
+                          : 'BRI Super League';
+                      const compBadge =
+                        compKey === 'shopee'
+                          ? 'AFF Shopee Cup'
+                          : compKey === 'acl2'
+                          ? 'AFC Official'
+                          : 'PT LIB Resmi';
+                      const compScorerRows = (activeTopScorers[compKey] || []).slice(0, 4);
+                      if (currentFixture.status === 'SCHEDULED' && compScorerRows.length === 0) {
+                        return null;
+                      }
+                      return (
                         <div
-                          className={`p-2.5 rounded-xl border space-y-1.5 ${
-                            isPro ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
+                          className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                            isPro ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-2xs'
                           }`}
                         >
-                          <span className="text-[9px] font-mono font-bold uppercase text-slate-400 block pb-1 border-b border-slate-200 dark:border-slate-800">
-                            ⚽ Top Skor (Semua Ajang)
-                          </span>
-                          <div className="space-y-1 pt-0.5">
-                            {players
-                              .filter((p) => p.category !== 'women' && (p.stats?.goals ?? 0) > 0)
-                              .sort((a, b) => (b.stats?.goals ?? 0) - (a.stats?.goals ?? 0))
-                              .slice(0, 4)
-                              .map((p, pI) => (
-                                <div key={p.id || p.name} className="flex items-center justify-between text-[11px]">
-                                  <span className="font-extrabold truncate text-slate-800 dark:text-slate-200">
-                                    {pI + 1}. {p.name}
-                                  </span>
-                                  <span className="font-mono font-black text-blue-600 dark:text-cyan-400 shrink-0">
-                                    {p.stats?.goals ?? 0} Gol
-                                  </span>
-                                </div>
-                              ))}
+                          <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                            <div className="flex items-center gap-1.5 text-xs font-black">
+                              <Flame className="w-3.5 h-3.5 text-amber-500" />
+                              <span>Top Skor {compTitle} 2026/2027</span>
+                            </div>
+                            <span className="inline-flex items-center gap-1 text-[8.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              <Sparkles className="w-2.5 h-2.5" />
+                              <span>{compBadge}</span>
+                            </span>
                           </div>
-                        </div>
 
-                        {/* Top Assist Card */}
-                        <div
-                          className={`p-2.5 rounded-xl border space-y-1.5 ${
-                            isPro ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
-                          }`}
-                        >
-                          <span className="text-[9px] font-mono font-bold uppercase text-slate-400 block pb-1 border-b border-slate-200 dark:border-slate-800">
-                            👟 Top Assist (Semua Ajang)
-                          </span>
-                          <div className="space-y-1 pt-0.5">
-                            {players
-                              .filter((p) => p.category !== 'women' && (p.stats?.assists ?? 0) > 0)
-                              .sort((a, b) => (b.stats?.assists ?? 0) - (a.stats?.assists ?? 0))
-                              .slice(0, 4)
-                              .map((p, pI) => (
-                                <div key={p.id || p.name} className="flex items-center justify-between text-[11px]">
-                                  <span className="font-extrabold truncate text-slate-800 dark:text-slate-200">
-                                    {pI + 1}. {p.name}
-                                  </span>
-                                  <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 shrink-0">
-                                    {p.stats?.assists ?? 0} Ast
-                                  </span>
+                          <div className="space-y-1.5 text-xs">
+                            {compScorerRows.map((entry, idx) => (
+                              <div
+                                key={`${entry.playerName}-${idx}`}
+                                className={`flex items-center justify-between p-2 rounded-xl border ${
+                                  entry.isPersib
+                                    ? isPro
+                                      ? 'bg-blue-950/35 border-blue-800/50 text-cyan-200'
+                                      : 'bg-blue-50/70 border-blue-200 text-blue-950'
+                                    : isPro
+                                    ? 'bg-slate-900/80 border-slate-800 text-slate-200'
+                                    : 'bg-slate-50 border-slate-200 text-slate-800'
+                                }`}
+                              >
+                                <div className="min-w-0 pr-2">
+                                  <div className="font-extrabold text-[11px] truncate">
+                                    {idx + 1}. {entry.playerName}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono opacity-75 truncate">
+                                    {entry.clubName}
+                                  </div>
                                 </div>
-                              ))}
+                                <span className="font-mono font-black text-blue-600 dark:text-cyan-400 shrink-0 text-[11px]">
+                                  {entry.goals} Gol
+                                </span>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -4019,9 +4044,15 @@ export function MatchCenter() {
           <ClubIntelligenceView
             profile={getClubProfile(
               selectedClubForIntel,
-              liga1Standings.find((r: LeagueStandingRow) => r.team === selectedClubForIntel)
+              activeTournament === 'liga1'
+                ? liga1Standings.find((r: LeagueStandingRow) => r.team === selectedClubForIntel)
+                : undefined
             )}
-            standingRow={liga1Standings.find((r: LeagueStandingRow) => r.team === selectedClubForIntel)}
+            standingRow={
+              activeTournament === 'liga1'
+                ? liga1Standings.find((r: LeagueStandingRow) => r.team === selectedClubForIntel)
+                : undefined
+            }
             onBack={() => setSelectedClubForIntel(null)}
           />
         ) : (

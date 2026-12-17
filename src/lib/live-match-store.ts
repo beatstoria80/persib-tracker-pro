@@ -146,6 +146,43 @@ function flushToDisk(): void {
   }
 }
 
+const MONTHS_MAP: Record<string, number> = {
+  januari: 0, februari: 1, maret: 2, april: 3, mei: 4, juni: 5,
+  juli: 6, agustus: 7, september: 8, oktober: 9, november: 10, desember: 11,
+};
+
+function isStillBeforeKickoffWib(dateStr?: string, timeStr?: string): boolean {
+  if (!dateStr) return false;
+  const cleaned = dateStr.replace(/^[A-Za-z]+,\s*/, '').trim();
+  const parts = cleaned.split(/\s+/);
+  if (parts.length < 3) return false;
+  const day = parseInt(parts[0], 10);
+  const month = MONTHS_MAP[parts[1].toLowerCase()];
+  const year = parseInt(parts[2], 10);
+  if (isNaN(day) || month === undefined || isNaN(year)) return false;
+
+  let hour = 19;
+  let minute = 0;
+  if (timeStr) {
+    const m = timeStr.match(/(\d{1,2})[:.](\d{2})/);
+    if (m) {
+      hour = parseInt(m[1], 10);
+      minute = parseInt(m[2], 10);
+    } else if (/full time|\bft\b|selesai/i.test(timeStr)) {
+      return false;
+    }
+  }
+  const kickoffUtcMs = Date.UTC(year, month, day, hour - 7, minute);
+  return kickoffUtcMs - Date.now() > 10 * 60 * 1000;
+}
+
+export function clearPersistedFixturePatch(fixtureId: string): void {
+  ensureLoaded();
+  if (memoryStore.delete(fixtureId)) {
+    flushToDisk();
+  }
+}
+
 export function getPersistedFixturePatch(fixtureId: string): PersistedFixturePatch | null {
   ensureLoaded();
   return memoryStore.get(fixtureId) || null;
@@ -170,6 +207,11 @@ export function savePersistedFixturePatch(
 ): void {
   ensureLoaded();
   if (fixture.status !== 'LIVE' && fixture.status !== 'FINISHED') return;
+  // // REFACTOR: Blokir permanen penyimpanan status LIVE/FINISHED ke store jika jadwal kick-off belum tiba (>10 menit ke depan)
+  if (isStillBeforeKickoffWib(fixture.date, fixture.time)) {
+    clearPersistedFixturePatch(fixture.id);
+    return;
+  }
 
   const existing = memoryStore.get(fixture.id);
 
