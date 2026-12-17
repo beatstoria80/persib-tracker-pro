@@ -15,6 +15,7 @@ import {
   FINANCIAL_OVERVIEW_2026_2027,
   TOP_SCORERS_2026_2027,
   getOpponentSquad,
+  getClubLogo,
 } from '@/data/persib-data';
 import {
   ClubPlayerProfile,
@@ -552,6 +553,9 @@ interface FotMobNextDataPayload {
           homeTeam?: FotMobLineupTeamRaw;
           awayTeam?: FotMobLineupTeamRaw;
         };
+        table?: {
+          url?: string;
+        };
         stats?: {
           Periods?: {
             All?: {
@@ -963,6 +967,14 @@ function parseFotMobNextData(
 
     const extractedPersibLineup = mapFotMobTeamLineup(persibRawLu, true);
     const extractedOppSquad = mapFotMobTeamLineup(oppRawLu, false);
+    const discoveredTableUrl = pageProps?.content?.table?.url?.trim();
+    if (discoveredTableUrl) {
+      if (heroMatch.tournamentKey === 'shopee_cup') {
+        dynamicFotMobGroupUrls.shopee_cup = discoveredTableUrl;
+      } else if (heroMatch.tournamentKey === 'acl2') {
+        dynamicFotMobGroupUrls.acl2 = discoveredTableUrl;
+      }
+    }
     const isPredictedLineup = /predict|expect/i.test(luObj?.lineupType || '');
     const lineupVerified = Boolean(
       extractedPersibLineup && extractedOppSquad && (!isPredictedLineup || status !== 'SCHEDULED')
@@ -1676,6 +1688,156 @@ export async function fetchOfficialILeagueStandings(
   });
 
   return inFlightILeagueStandings;
+}
+
+// // REFACTOR: Kolektor klasemen grup real-time (Shopee Cup Grup B & ACL Two Grup E) seluruh klub langsung dari feed FotMob (update meski PERSIB belum bertanding)
+const dynamicFotMobGroupUrls: { shopee_cup: string; acl2: string } = {
+  shopee_cup: 'https://data.fotmob.com/historic/11012/season/1000000454/table.fot.gz',
+  acl2: 'https://data.fotmob.com/historic/9469/season/1000000491/table.fot.gz',
+};
+
+const cachedFotMobGroupStandings = new Map<
+  'shopee_cup' | 'acl2',
+  { rows: GroupTeam[]; timestamp: number }
+>();
+const inFlightFotMobGroupStandings = new Map<
+  'shopee_cup' | 'acl2',
+  Promise<GroupTeam[] | null>
+>();
+const FOTMOB_GROUP_STANDINGS_TTL_MS = 20_000;
+
+function formatGroupClubDisplayName(rawName: string, tournamentKey: 'shopee_cup' | 'acl2'): string {
+  const folded = foldDiacritics(rawName);
+  const pool =
+    tournamentKey === 'shopee_cup'
+      ? SHOPEE_CUP_STANDINGS_2026_2027
+      : ACL_GROUP_STANDINGS_2026_2027;
+  const matched = pool.find((item) => {
+    const baseItem = foldDiacritics(item.name.replace(/\s*\([^)]*\)/g, '').trim());
+    return (
+      folded.includes(baseItem) ||
+      baseItem.includes(folded) ||
+      (folded.includes('viettel') && baseItem.includes('viettel')) ||
+      (folded.includes('svay rieng') && baseItem.includes('svay rieng')) ||
+      (folded.includes('cong an ha noi') && baseItem.includes('cong an ha noi')) ||
+      (folded.includes('lion city') && baseItem.includes('lion city')) ||
+      (folded.includes('johor') && baseItem.includes('johor'))
+    );
+  });
+  return matched ? matched.name : rawName.trim();
+}
+
+export async function fetchOfficialFotMobGroupStandings(
+  tournamentKey: 'shopee_cup' | 'acl2',
+  forceRefresh = false
+): Promise<GroupTeam[] | null> {
+  const existing = cachedFotMobGroupStandings.get(tournamentKey);
+  if (
+    !forceRefresh &&
+    existing &&
+    Date.now() - existing.timestamp < FOTMOB_GROUP_STANDINGS_TTL_MS
+  ) {
+    return existing.rows;
+  }
+  const inFlight = inFlightFotMobGroupStandings.get(tournamentKey);
+  if (inFlight) return inFlight;
+
+  const targetGroupName = tournamentKey === 'shopee_cup' ? 'Group B' : 'Group E';
+  const feedUrl = dynamicFotMobGroupUrls[tournamentKey];
+
+  const reqPromise = (async (): Promise<GroupTeam[] | null> => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(feedUrl, {
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        },
+      });
+      clearTimeout(timeout);
+      if (!res.ok) return existing?.rows || null;
+
+      const xml = await res.text();
+      const subtRegex = new RegExp(
+        `<subt[^>]*name="${targetGroupName}"[^>]*>([\\s\\S]*?)<\\/subt>`,
+        'i'
+      );
+      const subtMatch = subtRegex.exec(xml);
+      if (!subtMatch || !subtMatch[1]) return existing?.rows || null;
+
+      const teamRegex = /<t\s+([^>]+?)\/>/gi;
+      const attrVal = (attrs: string, key: string): string => {
+        const m = attrs.match(new RegExp(`\\b${key}="([^"]*)"`, 'i'));
+        return m ? m[1] : '';
+      };
+
+      const parsedRows: GroupTeam[] = [];
+      let tm: RegExpExecArray | null;
+      while ((tm = teamRegex.exec(subtMatch[1])) !== null) {
+        const attrs = tm[1];
+        const rawName = attrVal(attrs, 'name').trim();
+        const teamId = attrVal(attrs, 'id').trim();
+        const won = Number(attrVal(attrs, 'w'));
+        const drawn = Number(attrVal(attrs, 'd'));
+        const lost = Number(attrVal(attrs, 'l'));
+        const gf = Number(attrVal(attrs, 'g'));
+        const ga = Number(attrVal(attrs, 'c'));
+        const points = Number(attrVal(attrs, 'p'));
+        if (!rawName || Number.isNaN(won) || Number.isNaN(points)) continue;
+
+        const displayName = formatGroupClubDisplayName(rawName, tournamentKey);
+        const baselinePool =
+          tournamentKey === 'shopee_cup'
+            ? SHOPEE_CUP_STANDINGS_2026_2027
+            : ACL_GROUP_STANDINGS_2026_2027;
+        const baselineTeam = baselinePool.find((b) => b.name === displayName);
+        const logoUrl =
+          baselineTeam?.logoUrl ||
+          getClubLogo(displayName) ||
+          (teamId
+            ? `https://images.fotmob.com/image_resources/logo/teamlogo/${teamId}.png`
+            : 'https://img.a.transfermarkt.technology/wappen/head/14105.png');
+
+        parsedRows.push({
+          name: displayName,
+          logoUrl,
+          played: Math.max(0, won + (Number.isNaN(drawn) ? 0 : drawn) + (Number.isNaN(lost) ? 0 : lost)),
+          won,
+          drawn: Number.isNaN(drawn) ? 0 : drawn,
+          lost: Number.isNaN(lost) ? 0 : lost,
+          gf: Number.isNaN(gf) ? 0 : gf,
+          ga: Number.isNaN(ga) ? 0 : ga,
+          points,
+          isPersib: displayName.toLowerCase().includes('persib'),
+        });
+      }
+
+      if (parsedRows.length >= 4) {
+        parsedRows.sort((a, b) => {
+          if (b.points !== a.points) return b.points - a.points;
+          const gdA = a.gf - a.ga;
+          const gdB = b.gf - b.ga;
+          if (gdB !== gdA) return gdB - gdA;
+          return b.gf - a.gf;
+        });
+        cachedFotMobGroupStandings.set(tournamentKey, {
+          rows: parsedRows,
+          timestamp: Date.now(),
+        });
+        return parsedRows;
+      }
+      return existing?.rows || null;
+    } catch {
+      return existing?.rows || null;
+    }
+  })().finally(() => {
+    inFlightFotMobGroupStandings.delete(tournamentKey);
+  });
+
+  inFlightFotMobGroupStandings.set(tournamentKey, reqPromise);
+  return reqPromise;
 }
 
 interface OfficialILeagueMatchSummary {
@@ -4509,17 +4671,21 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
   // 1. Tentukan Laga Prioritas Utama (LIVE -> Hari Ini -> Laga Baru Selesai yang Belum Terhidrasi Lengkap -> Terdekat)
   const initialHero = selectPriorityTargetFixture(VERIFIED_FIXTURES_2026_2027, now);
 
-  // 2. Fetch Official I-League Standings + I-League Match Detail + SerpApi + Multi-Source RSS/Articles secara paralel!
+  // 2. Fetch Official I-League Standings + FotMob Live Group Tables (Shopee Cup & ACL2) + Match Detail + SerpApi + RSS/Articles secara paralel!
   const [
     serpApiSnapshot,
     officialILeagueStandings,
+    officialShopeeStandings,
+    officialAclStandings,
     officialMatchSummary,
     groundTruthContext,
     multiFeeds,
   ] = await Promise.all([
     fetchSerpApiLiveSports(initialHero, now, forceRefresh),
-    // // REFACTOR: Teruskan forceRefresh ke I-League standings agar tombol refresh menembus cache 20s klasemen resmi
+    // // REFACTOR: Teruskan forceRefresh ke I-League standings & klasemen grup FotMob agar seluruh klub di 3 kompetisi sinkron real-time
     fetchOfficialILeagueStandings(forceRefresh),
+    fetchOfficialFotMobGroupStandings('shopee_cup', forceRefresh),
+    fetchOfficialFotMobGroupStandings('acl2', forceRefresh),
     fetchOfficialILeagueMatchSummary(initialHero, now),
     fetchGoogleSearchAndReportContext(initialHero, VERIFIED_FIXTURES_2026_2027),
     fetchMultiCompetitionLiveFeeds(nowWib),
@@ -5350,13 +5516,57 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
     }
   }
 
-  const calculatedAcl: GroupTeam[] = computeSortedGroupStandings(
+  const resolveLiveGroupStandings = (
+    liveTable: GroupTeam[] | null,
+    staticBaseline: GroupTeam[],
+    fullDeltas: Array<{ team: string; gf: number; ga: number; isWin: boolean; isDraw: boolean }>,
+    tKey: 'acl2' | 'shopee_cup'
+  ): GroupTeam[] => {
+    if (liveTable && liveTable.length >= 4) {
+      const persibLiveRow = liveTable.find((t) => t.isPersib || t.name.toLowerCase().includes('persib'));
+      const finishedPersibMatches = dynamicFixtures.filter(
+        (f) =>
+          f.tournamentKey === tKey &&
+          f.status === 'FINISHED' &&
+          !f.id.includes('r16') &&
+          !/16 besar|perempat|semi|final|knockout/i.test(f.roundOrWeek)
+      ).length;
+      const activeLiveMatch = dynamicFixtures.filter(
+        (f) =>
+          f.tournamentKey === tKey &&
+          f.status === 'LIVE' &&
+          typeof f.homeScore === 'number' &&
+          typeof f.awayScore === 'number' &&
+          !f.id.includes('r16') &&
+          !/16 besar|perempat|semi|final|knockout/i.test(f.roundOrWeek)
+      );
+      if (
+        activeLiveMatch.length > 0 &&
+        persibLiveRow &&
+        persibLiveRow.played <= finishedPersibMatches
+      ) {
+        const liveDeltas = buildDynamicStandingsDeltas(activeLiveMatch, tKey);
+        if (liveDeltas.length > 0) {
+          return computeSortedGroupStandings(liveTable, liveDeltas);
+        }
+      }
+      return liveTable;
+    }
+    return computeSortedGroupStandings(staticBaseline, fullDeltas);
+  };
+
+  // // REFACTOR: Klasemen ACL Two Grup E & Shopee Cup Grup B kini menyinkronkan SELURUH klub peserta langsung dari feed FotMob (anti double-count saat LIVE)
+  const calculatedAcl: GroupTeam[] = resolveLiveGroupStandings(
+    officialAclStandings,
     ACL_GROUP_STANDINGS_2026_2027,
-    aclLiveDeltas
+    aclLiveDeltas,
+    'acl2'
   );
-  const calculatedShopeeCup: GroupTeam[] = computeSortedGroupStandings(
+  const calculatedShopeeCup: GroupTeam[] = resolveLiveGroupStandings(
+    officialShopeeStandings,
     SHOPEE_CUP_STANDINGS_2026_2027,
-    shopeeLiveDeltas
+    shopeeLiveDeltas,
+    'shopee_cup'
   );
 
   const persibInStandings = calculatedStandings.find(

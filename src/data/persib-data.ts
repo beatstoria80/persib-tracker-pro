@@ -2849,11 +2849,11 @@ export const VERIFIED_FIXTURES_2026_2027: MatchFixture[] = [
     homeLogo: 'https://img.a.transfermarkt.technology/wappen/head/12971.png',
     awayLogo: 'https://img.a.transfermarkt.technology/wappen/head/14105.png',
     date: '20 Desember 2026',
-    time: '19:00 WIB',
+    time: '15:30 WIB',
     venue: 'Stadion Kanjuruhan, Malang (Live Indosiar / Vidio)',
     status: 'SCHEDULED',
     highlights: [
-      'Duel klasik sarat emosi dan sejarah panjang di Jawa Timur (Minggu, 20 Des 2026 • 19:00 WIB)',
+      'Duel klasik sarat emosi dan sejarah panjang di Jawa Timur sesuai jadwal resmi I-League (Minggu, 20 Des 2026 • 15:30 WIB)',
     ],
   },
   {
@@ -3709,7 +3709,7 @@ export const SHOPEE_CUP_STANDINGS_2026_2027: GroupTeam[] = [
     drawn: 0,
     lost: 1,
     gf: 3,
-    ga: 3,
+    ga: 1,
     points: 3,
   },
   {
