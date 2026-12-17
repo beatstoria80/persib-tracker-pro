@@ -9,22 +9,47 @@ import { markSplashSkippedForNavigation } from '@/components/VideoLoadingSplash'
 export function MobileBottomNav() {
   const router = useRouter();
   const pathname = usePathname();
-  const { mode, activeHub, setActiveHub } = useClubTracker();
+  const { mode, activeHub, setActiveHub, players, liga1Standings } = useClubTracker();
   const isPro = mode === 'pro';
 
+  // REFACTOR: Hitung peringkat PERSIB dinamis & status cedera/sanksi skuad senior untuk badge navbar real-time
+  const persibStanding = liga1Standings.find((row) => row.team.toLowerCase().includes('persib'));
+  const matchesRankBadge = persibStanding ? `#${persibStanding.rank}` : '#4';
+
+  const seniorAlerts = players.filter(
+    (p) =>
+      p.category === 'senior' &&
+      (p.fitness.status !== 'fit' ||
+        p.disciplinary?.status === 'red_card_suspended' ||
+        p.disciplinary?.status === 'yellow_card_accumulation')
+  );
+  const hasCriticalAlert = seniorAlerts.some(
+    (p) => p.fitness.status === 'cedera' || p.disciplinary?.status === 'red_card_suspended'
+  );
+  const rosterAlertBadge = seniorAlerts.length > 0 ? `${seniorAlerts.length}!` : undefined;
+
   // REFACTOR: 4 Hub Navigation Items with dedicated /chat route & dashboard tabs
-  const navItems: { id: ActiveHub; label: string; icon: React.ReactNode; badge?: string; route: string }[] = [
+  const navItems: {
+    id: ActiveHub;
+    label: string;
+    icon: React.ReactNode;
+    badge?: string;
+    badgeTone?: 'critical' | 'warning' | 'default';
+    route: string;
+  }[] = [
     {
       id: 'match-center',
       label: 'Matches',
       icon: <Trophy className="w-4.5 h-4.5" />,
-      badge: '#6',
+      badge: matchesRankBadge,
       route: '/',
     },
     {
       id: 'roster',
       label: 'Roster',
       icon: <Users className="w-4.5 h-4.5" />,
+      badge: rosterAlertBadge,
+      badgeTone: hasCriticalAlert ? 'critical' : seniorAlerts.length > 0 ? 'warning' : 'default',
       route: '/',
     },
     {
@@ -92,10 +117,27 @@ export function MobileBottomNav() {
                   {item.label}
                 </span>
               )}
-              {item.badge && !isActive && (
+              {item.badge && (item.id === 'roster' || !isActive) && (
                 <span
+                  title={
+                    item.id === 'roster'
+                      ? `${seniorAlerts.length} pemain memiliki status cedera/latihan terpisah/sanksi aktif`
+                      : undefined
+                  }
                   className={`text-[8px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
-                    item.id === 'ai-chat'
+                    item.id === 'roster'
+                      ? item.badgeTone === 'critical'
+                        ? isActive
+                          ? 'bg-rose-500 text-white border border-rose-300 shadow-sm'
+                          : isPro
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/50 animate-pulse'
+                          : 'bg-rose-100 text-rose-800 border border-rose-300 font-black'
+                        : isActive
+                        ? 'bg-amber-400 text-slate-950 border border-amber-200'
+                        : isPro
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/50'
+                        : 'bg-amber-100 text-amber-900 border border-amber-300 font-black'
+                      : item.id === 'ai-chat'
                       ? isPro
                         ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
                         : 'bg-blue-100 text-blue-900 border border-blue-300 font-black'

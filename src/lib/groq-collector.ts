@@ -2414,6 +2414,323 @@ ATURAN KETAT:
   return built;
 }
 
+// REFACTOR: Autonomous AI Squad Medical, Injury & Disciplinary Collector
+export interface SquadAiStatusUpdate {
+  playerName: string;
+  fitnessStatus?: 'fit' | 'latihan_terpisah' | 'cedera';
+  fitnessPct?: number;
+  injuryType?: string | null;
+  expectedReturn?: string | null;
+  notes?: string | null;
+  disciplinaryStatus?: 'cleared' | 'yellow_card_accumulation' | 'red_card_suspended' | 'injured';
+  disciplinaryBadge?: string | null;
+  disciplinaryNotice?: string | null;
+  suspendedCompetitions?: Array<'liga1' | 'acl2' | 'shopee_cup'>;
+  sourceDate?: string | null;
+}
+
+const SQUAD_RSS_TTL_MS = 120 * 1000;
+const GROQ_WEB_SQUAD_TTL_MS = 180 * 1000;
+let cachedSquadMedicalRss: { headlines: string[]; timestamp: number } | null = null;
+let cachedGroqWebSquadUpdates: { updates: SquadAiStatusUpdate[]; timestamp: number } | null = null;
+
+function cleanRssTagText(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function fetchSquadMedicalAndDisciplinaryRss(
+  forceRefresh = false
+): Promise<string[]> {
+  if (
+    !forceRefresh &&
+    cachedSquadMedicalRss &&
+    Date.now() - cachedSquadMedicalRss.timestamp < SQUAD_RSS_TTL_MS
+  ) {
+    return cachedSquadMedicalRss.headlines;
+  }
+
+  const queries = [
+    '"PERSIB" (cedera OR pemulihan OR latihan terpisah OR absen OR sanksi OR skorsing OR komdis OR kartu merah OR akumulasi) 2026',
+    '"PERSIB Bandung" (kondisi pemain OR skuad terbaru OR siap tampil OR menepi) 2026',
+  ];
+
+  const feedUrls = [
+    ...queries.map(
+      (q) =>
+        `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=id&gl=ID&ceid=ID:id`
+    ),
+    `https://www.bing.com/news/search?q=${encodeURIComponent(
+      'PERSIB Bandung cedera sanksi skorsing pemain 2026'
+    )}&format=rss`,
+  ];
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+
+  await Promise.all(
+    feedUrls.map(async (url) => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'PersibTrackerPro/1.0' },
+          cache: 'no-store',
+        });
+        clearTimeout(timeout);
+        if (!res.ok) return;
+        const xml = await res.text();
+        const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+        for (const item of items.slice(0, 8)) {
+          const titleMatch = item.match(/<title>([\s\S]*?)<\/title>/i);
+          const pubMatch = item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
+          const title = titleMatch ? cleanRssTagText(titleMatch[1]) : '';
+          const pubDate = pubMatch ? cleanRssTagText(pubMatch[1]) : '';
+          if (!title || !/persib/i.test(title)) continue;
+          const dateTag = pubDate ? pubDate.slice(0, 16) : '';
+          const entry = dateTag ? `[${dateTag}] ${title}` : title;
+          const key = title.toLowerCase().slice(0, 64);
+          if (!seen.has(key)) {
+            seen.add(key);
+            collected.push(entry);
+          }
+        }
+      } catch {
+        // Lewati sumber RSS yang gagal/timeout
+      }
+    })
+  );
+
+  const trimmed = collected.slice(0, 12);
+  cachedSquadMedicalRss = { headlines: trimmed, timestamp: Date.now() };
+  return trimmed;
+}
+
+function normalizePersonToken(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function collectSquadStatusViaGroqWeb(
+  apiKey: string | undefined,
+  nowWibDateStr: string,
+  latestMatchesSummary: string,
+  medicalRssHeadlines: string[],
+  rosterNames: string[],
+  forceRefresh = false
+): Promise<SquadAiStatusUpdate[]> {
+  if (!apiKey || apiKey.length <= 20 || apiKey.includes('placeholder')) {
+    return cachedGroqWebSquadUpdates?.updates || [];
+  }
+
+  if (
+    !forceRefresh &&
+    cachedGroqWebSquadUpdates &&
+    Date.now() - cachedGroqWebSquadUpdates.timestamp < GROQ_WEB_SQUAD_TTL_MS
+  ) {
+    return cachedGroqWebSquadUpdates.updates;
+  }
+
+  const parsed = await callGroqWebCollectorJson<{ updates?: SquadAiStatusUpdate[] }>(
+    apiKey,
+    `Kamu adalah Groq AI Squad Medical & Disciplinary Collector resmi untuk PERSIB Bandung (musim 2026/2027).
+Gunakan alat browser_search untuk memverifikasi kondisi kebugaran, cedera, latihan terpisah, kartu merah/akumulasi kartu kuning, serta sanksi Komdis PSSI / AFC / AFF untuk skuad PERSIB Bandung per tanggal ${nowWibDateStr}.
+ATURAN ANTI-HALUSINASI KETAT:
+1. HANYA laporkan pemain yang benar-benar ada pada daftar skuad PERSIB yang diberikan.
+2. JANGAN mengarang cedera atau skorsing. Hanya laporkan status non-fit atau sanksi JIKA MASIH AKTIF pada tanggal ${nowWibDateStr} (maksimal berita 14 hari terakhir dan BUKAN hukuman bulan lalu yang sudah tuntas).
+3. Jika berita menyatakan pemain telah PULIH atau SELESAI menjalani sanksi ("kembali aktif setelah sanksi", "selesai hukuman", "siap tampil"), WAJIB kirim fitnessStatus: "fit" dan disciplinaryStatus: "cleared" — JANGAN kirim red_card_suspended untuk sanksi yang sudah lewat.
+4. Kembalikan HANYA JSON murni berbentuk:
+{
+  "updates": [
+    {
+      "playerName": "Nama Lengkap Sesuai Daftar",
+      "fitnessStatus": "fit" | "latihan_terpisah" | "cedera",
+      "fitnessPct": 95,
+      "injuryType": "Nama cedera singkat atau null",
+      "expectedReturn": "Estimasi kembali atau null",
+      "notes": "Ringkasan kondisi aktual pemain (1 kalimat padat)",
+      "disciplinaryStatus": "cleared" | "yellow_card_accumulation" | "red_card_suspended" | "injured",
+      "disciplinaryBadge": "Contoh: 🟥 Sanksi Komdis / 🟨 Akumulasi Kartu / ✅ Sah Tampil",
+      "disciplinaryNotice": "Keterangan sanksi/kartu aktual atau null",
+      "suspendedCompetitions": ["liga1"],
+      "sourceDate": "${nowWibDateStr}"
+    }
+  ]
+}`,
+    `Tanggal hari ini (WIB): ${nowWibDateStr}
+Daftar Skuad Resmi PERSIB 2026/2027: ${rosterNames.join(', ')}
+
+Ringkasan Laga Terakhir & Terdekat:
+${latestMatchesSummary}
+
+Headline Berita Medis & Disiplin PERSIB (RSS Live):
+${medicalRssHeadlines.length > 0 ? medicalRssHeadlines.join('\n') : 'Tidak ada headline RSS khusus; lakukan browser_search langsung untuk status cedera/skorsing pemain PERSIB terkini.'}
+
+Cari status medis (cedera/latihan terpisah/pulih) dan status sanksi kartu/Komdis pemain PERSIB per ${nowWibDateStr}.`
+  );
+
+  const validUpdates: SquadAiStatusUpdate[] = Array.isArray(parsed?.updates)
+    ? parsed.updates.filter(
+        (u): u is SquadAiStatusUpdate =>
+          Boolean(u && typeof u.playerName === 'string' && u.playerName.trim().length >= 3)
+      )
+    : [];
+
+  cachedGroqWebSquadUpdates = {
+    updates: validUpdates,
+    timestamp: Date.now(),
+  };
+  return validUpdates;
+}
+
+export function applyAiSquadStatusUpdates(
+  players: Player[],
+  updates: SquadAiStatusUpdate[]
+): Player[] {
+  if (!updates || updates.length === 0) return players;
+
+  const ambiguousTokens = new Set(['putra', 'pratama', 'maulana', 'junior', 'silva', 'david']);
+
+  return players.map((player) => {
+    const pNorm = normalizePersonToken(player.name);
+    const pTokens = pNorm.split(' ').filter(Boolean);
+    const pLast = pTokens[pTokens.length - 1] || '';
+
+    const matched = updates.find((u) => {
+      const uNorm = normalizePersonToken(u.playerName);
+      if (!uNorm) return false;
+      if (uNorm === pNorm || pNorm.includes(uNorm) || uNorm.includes(pNorm)) return true;
+      const uTokens = uNorm.split(' ').filter(Boolean);
+      const uLast = uTokens[uTokens.length - 1] || '';
+      if (pLast.length >= 4 && !ambiguousTokens.has(pLast) && uLast === pLast) {
+        return true;
+      }
+      return pTokens.some((t) => t.length >= 5 && !ambiguousTokens.has(t) && uTokens.includes(t));
+    });
+
+    if (!matched) return player;
+
+    const updated: Player = {
+      ...player,
+      fitness: { ...player.fitness },
+      disciplinary: player.disciplinary ? { ...player.disciplinary } : undefined,
+    };
+
+    if (
+      matched.fitnessStatus === 'fit' ||
+      matched.fitnessStatus === 'latihan_terpisah' ||
+      matched.fitnessStatus === 'cedera'
+    ) {
+      updated.fitness.status = matched.fitnessStatus;
+      if (matched.fitnessStatus === 'fit') {
+        updated.fitness.injuryType = undefined;
+        updated.fitness.estimatedReturn = undefined;
+        updated.fitness.percentage =
+          typeof matched.fitnessPct === 'number' && matched.fitnessPct >= 85
+            ? Math.min(100, Math.round(matched.fitnessPct))
+            : Math.max(94, updated.fitness.percentage);
+      } else {
+        updated.fitness.injuryType =
+          matched.injuryType ||
+          updated.fitness.injuryType ||
+          (matched.fitnessStatus === 'cedera' ? 'Cedera Dalam Pemantauan Medis' : 'Latihan Terpisah');
+        if (matched.expectedReturn) {
+          updated.fitness.estimatedReturn = matched.expectedReturn;
+        }
+        updated.fitness.percentage =
+          typeof matched.fitnessPct === 'number'
+            ? Math.max(35, Math.min(92, Math.round(matched.fitnessPct)))
+            : matched.fitnessStatus === 'cedera'
+            ? 58
+            : 80;
+      }
+    }
+
+    if (matched.notes && matched.notes.trim().length > 8) {
+      updated.fitness.notes = matched.notes.trim();
+    }
+
+    if (
+      matched.disciplinaryStatus === 'cleared' ||
+      matched.disciplinaryStatus === 'yellow_card_accumulation' ||
+      matched.disciplinaryStatus === 'red_card_suspended' ||
+      matched.disciplinaryStatus === 'injured'
+    ) {
+      // REFACTOR: Guard anti-sanksi basi — bila AI menuliskan pemain "kembali aktif / setelah sanksi" atau mengutip sanksi bulan Nov saat hari ini bukan Nov setelah hukuman terverifikasi selesai
+      const combinedNoteNotice = `${matched.notes || ''} ${matched.disciplinaryNotice || ''}`;
+      const isAlreadyReturnedFromBan =
+        matched.disciplinaryStatus === 'red_card_suspended' &&
+        (/\b(kembali aktif|setelah sanksi|sanksi selesai|hukuman selesai|bebas sanksi|tuntas menjalani)\b/i.test(
+          combinedNoteNotice
+        ) ||
+          (updated.disciplinary?.status === 'cleared' &&
+            /\bnov(ember)?\s*2026\b/i.test(matched.disciplinaryNotice || '') &&
+            !/\bdes(ember)?\s*2026\b/i.test(matched.disciplinaryNotice || '')));
+      const resolvedDisciplinaryStatus = isAlreadyReturnedFromBan
+        ? 'cleared'
+        : matched.disciplinaryStatus;
+
+      const comps = Array.isArray(matched.suspendedCompetitions)
+        ? matched.suspendedCompetitions.filter(
+            (c): c is 'liga1' | 'acl2' | 'shopee_cup' =>
+              c === 'liga1' || c === 'acl2' || c === 'shopee_cup'
+          )
+        : updated.disciplinary?.suspendedCompetitions || ['liga1'];
+
+      if (resolvedDisciplinaryStatus === 'cleared') {
+        updated.disciplinary = {
+          ...(updated.disciplinary || { eligibleCompetitions: ['liga1', 'acl2', 'shopee_cup'] }),
+          status: 'cleared',
+          badgeText: isAlreadyReturnedFromBan
+            ? '✅ Sanksi Selesai (Sah Tampil)'
+            : matched.disciplinaryBadge || '✅ Sah Tampil (Bebas Sanksi)',
+          effectNotice: isAlreadyReturnedFromBan
+            ? 'Telah menyelesaikan masa skorsing Komdis PSSI dan kembali aktif bersama skuad.'
+            : matched.disciplinaryNotice || 'Dinyatakan sah tampil & bebas dari hukuman aktif.',
+          suspensionNotice: undefined,
+          suspendedCompetitions: [],
+          suspendedFixtureIds: [],
+        };
+      } else {
+        const defaultBadge =
+          resolvedDisciplinaryStatus === 'red_card_suspended'
+            ? '🟥 Skorsing / Sanksi Aktif'
+            : resolvedDisciplinaryStatus === 'yellow_card_accumulation'
+            ? '🟨 Waspada Akumulasi Kartu'
+            : '🏥 Status Medis Aktif';
+
+        updated.disciplinary = {
+          ...(updated.disciplinary || { eligibleCompetitions: ['acl2', 'shopee_cup'] }),
+          status: resolvedDisciplinaryStatus,
+          badgeText: matched.disciplinaryBadge || defaultBadge,
+          effectNotice:
+            matched.disciplinaryNotice ||
+            updated.disciplinary?.effectNotice ||
+            'Status disiplin terdeteksi oleh AI Collect.',
+          suspensionNotice:
+            matched.disciplinaryNotice || updated.disciplinary?.suspensionNotice,
+          suspendedCompetitions:
+            resolvedDisciplinaryStatus === 'red_card_suspended' ? comps : [],
+        };
+      }
+    }
+
+    return updated;
+  });
+}
+
 interface YouTubeDiscoveredItem {
   kind: 'video' | 'short';
   id: string;
@@ -4347,37 +4664,146 @@ export function computeDynamicPlayerStats(
   ).length;
   const countShopee = Math.max(2, finishedShopee);
 
-  // Deteksi otonom absen/skorsing terbaru dari Google News RSS untuk laga aktif hari ini
-  const combinedRssText = rssHeadlines.join(' . ');
-
   // Helper untuk mengekstrak statistik dari Top Scorer
   const findEntry = (list: TopScorerEntry[], id: string, name: string) =>
     list.find((sc) => sc.isPersib && (sc.playerId === id || name.toLowerCase().includes(sc.playerName.toLowerCase()) || sc.playerName.toLowerCase().includes(name.toLowerCase())));
 
   return cloned.map((player) => {
-    if (activeMatchFixtureId && combinedRssText.length > 0) {
+    // REFACTOR: Akhiri status red_card_suspended secara otomatis bila seluruh suspendedFixtureIds sudah FINISHED
+    if (
+      player.disciplinary?.status === 'red_card_suspended' &&
+      player.disciplinary.suspendedFixtureIds &&
+      player.disciplinary.suspendedFixtureIds.length > 0
+    ) {
+      const targetFixtures = player.disciplinary.suspendedFixtureIds
+        .map((fid) => fixtures.find((f) => f.id === fid))
+        .filter((f): f is MatchFixture => Boolean(f));
+      if (
+        targetFixtures.length === player.disciplinary.suspendedFixtureIds.length &&
+        targetFixtures.every((f) => f.status === 'FINISHED')
+      ) {
+        player.disciplinary = {
+          ...player.disciplinary,
+          status: 'cleared',
+          badgeText: '✅ Sanksi Selesai (Sah Tampil)',
+          effectNotice:
+            'Masa skorsing di laga terjadwal telah berakhir; sah diturunkan kembali kecuali ada sanksi lanjutan.',
+          suspensionNotice: undefined,
+          suspendedCompetitions: [],
+          suspendedFixtureIds: [],
+        };
+      }
+    }
+
+    // REFACTOR: Deteksi kartu merah langsung pemain PERSIB pada laga yang baru dipanen otonom (baseline non-FINISHED)
+    for (let dynIdx = 0; dynIdx < fixtures.length; dynIdx++) {
+      const dynFix = fixtures[dynIdx];
+      const origBase = VERIFIED_FIXTURES_2026_2027.find((b) => b.id === dynFix.id);
+      if (origBase?.status === 'FINISHED' || dynFix.status !== 'FINISHED') continue;
+      const persibSide: 'home' | 'away' = dynFix.homeTeam.toLowerCase().includes('persib')
+        ? 'home'
+        : 'away';
+      const lastTok = player.name.split(' ').slice(-1)[0].toLowerCase();
+      const gotRed = (dynFix.detailedEvents || []).some(
+        (ev) =>
+          ev.type === 'red_card' &&
+          ev.team === persibSide &&
+          (ev.player.toLowerCase().includes(player.name.toLowerCase()) ||
+            (lastTok.length >= 4 && ev.player.toLowerCase().includes(lastTok)))
+      );
+      if (
+        gotRed &&
+        (dynFix.tournamentKey === 'liga1' ||
+          dynFix.tournamentKey === 'acl2' ||
+          dynFix.tournamentKey === 'shopee_cup')
+      ) {
+        const nextCompScheduled = fixtures.find(
+          (f, idx) =>
+            idx > dynIdx && f.tournamentKey === dynFix.tournamentKey && f.status === 'SCHEDULED'
+        );
+        const alreadyFollowedByFinished = fixtures.some(
+          (f, idx) =>
+            idx > dynIdx && f.tournamentKey === dynFix.tournamentKey && f.status === 'FINISHED'
+        );
+        if (nextCompScheduled && !alreadyFollowedByFinished) {
+          const existingIds = player.disciplinary?.suspendedFixtureIds ?? [];
+          player.disciplinary = {
+            ...(player.disciplinary || { eligibleCompetitions: ['liga1', 'acl2', 'shopee_cup'] }),
+            status: 'red_card_suspended',
+            badgeText: `🟥 Skorsing Kartu Merah (${dynFix.roundOrWeek})`,
+            effectNotice: `Kartu merah pada ${dynFix.roundOrWeek}; absen otomatis di ${nextCompScheduled.roundOrWeek}.`,
+            suspensionNotice: `Skorsing Kartu Merah vs ${
+              dynFix.homeTeam.includes('PERSIB') ? dynFix.awayTeam : dynFix.homeTeam
+            }`,
+            suspendedCompetitions: [dynFix.tournamentKey],
+            suspendedFixtureIds: existingIds.includes(nextCompScheduled.id)
+              ? existingIds
+              : [...existingIds, nextCompScheduled.id],
+          };
+        }
+      }
+    }
+
+    // REFACTOR: Hanya flag absen dari RSS bila headline yang sama menyebut lawan laga aktif & tidak menyebut bebas/pulih/siap tampil
+    const activeFix = activeMatchFixtureId
+      ? fixtures.find((f) => f.id === activeMatchFixtureId)
+      : undefined;
+    const activeOppRaw = activeFix
+      ? (activeFix.homeTeam.toLowerCase().includes('persib')
+          ? activeFix.awayTeam
+          : activeFix.homeTeam
+        )
+          .replace(/\s*\([^)]*\)/g, '')
+          .trim()
+      : '';
+    const activeOppToken = activeOppRaw.split(/\s+/)[0] || '';
+    const oppTokens =
+      activeOppToken.toLowerCase() === 'johor'
+        ? ['johor', 'jdt']
+        : activeOppToken.length >= 3
+        ? [activeOppToken.toLowerCase()]
+        : [];
+
+    if (activeFix && rssHeadlines.length > 0 && oppTokens.length > 0) {
       const surname = player.name.split(' ').slice(-1)[0];
       if (surname.length >= 4) {
         const safeName = surname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const absenPattern = new RegExp(
-          `${safeName}[^.!?\n]{0,45}\\b(absen|skorsing|dilarang bermain|kartu merah|akumulasi kartu|komdis|dipastikan menepi)\\b`,
+          `${safeName}[^.!?\n]{0,45}\\b(absen|skorsing|dilarang bermain|kartu merah|akumulasi kartu|dipastikan menepi)\\b`,
           'i'
         );
-        if (absenPattern.test(combinedRssText)) {
+        const negationPattern = new RegExp(
+          `${safeName}[^.!?\n]{0,55}\\b(bebas|selesai|tuntas|siap tampil|kembali bermain|batal|pulih|tak jadi)\\b`,
+          'i'
+        );
+        const matchedHeadline = rssHeadlines.find((line) => {
+          const lower = line.toLowerCase();
+          return (
+            oppTokens.some((tok) => lower.includes(tok)) &&
+            absenPattern.test(line) &&
+            !negationPattern.test(line)
+          );
+        });
+        if (matchedHeadline) {
           const existingIds = player.disciplinary?.suspendedFixtureIds ?? [];
-          if (!existingIds.includes(activeMatchFixtureId)) {
+          if (!existingIds.includes(activeFix.id)) {
             player.disciplinary = {
-              status: player.disciplinary?.status || 'red_card_suspended',
-              badgeText: player.disciplinary?.badgeText || '🟥 Absen Terdeteksi Berita Pra-Laga',
-              effectNotice:
-                player.disciplinary?.effectNotice ||
-                `Terdeteksi laporan absen/skorsing pada berita pra-laga resmi.`,
-              suspensionNotice:
-                player.disciplinary?.suspensionNotice || 'Absen / Skorsing Laga Terdekat',
+              status:
+                player.disciplinary?.status === 'cleared'
+                  ? 'red_card_suspended'
+                  : player.disciplinary?.status || 'red_card_suspended',
+              badgeText: '🟥 Absen Terdeteksi Berita Laga Terkini',
+              effectNotice: matchedHeadline,
+              suspensionNotice: 'Absen / Skorsing Laga Terdekat',
               fineAmount: player.disciplinary?.fineAmount,
-              suspendedCompetitions: player.disciplinary?.suspendedCompetitions || ['liga1'],
+              suspendedCompetitions: [
+                ...(player.disciplinary?.suspendedCompetitions || []),
+                activeFix.tournamentKey,
+              ].filter((v, i, a): v is 'liga1' | 'acl2' | 'shopee_cup' =>
+                (v === 'liga1' || v === 'acl2' || v === 'shopee_cup') && a.indexOf(v) === i
+              ),
               eligibleCompetitions: player.disciplinary?.eligibleCompetitions || ['acl2', 'shopee_cup'],
-              suspendedFixtureIds: [...existingIds, activeMatchFixtureId],
+              suspendedFixtureIds: [...existingIds, activeFix.id],
             };
           }
         }
@@ -4680,6 +5106,7 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
     officialMatchSummary,
     groundTruthContext,
     multiFeeds,
+    squadMedicalRss,
   ] = await Promise.all([
     fetchSerpApiLiveSports(initialHero, now, forceRefresh),
     // // REFACTOR: Teruskan forceRefresh ke I-League standings & klasemen grup FotMob agar seluruh klub di 3 kompetisi sinkron real-time
@@ -4689,9 +5116,14 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
     fetchOfficialILeagueMatchSummary(initialHero, now),
     fetchGoogleSearchAndReportContext(initialHero, VERIFIED_FIXTURES_2026_2027),
     fetchMultiCompetitionLiveFeeds(nowWib),
+    fetchSquadMedicalAndDisciplinaryRss(forceRefresh),
   ]);
   const liveGoogleHeadlines = Array.from(
-    new Set([...(serpApiSnapshot?.organicHeadlines || []), ...groundTruthContext.headlines])
+    new Set([
+      ...(serpApiSnapshot?.organicHeadlines || []),
+      ...groundTruthContext.headlines,
+      ...squadMedicalRss,
+    ])
   );
   const richReportParagraphs = groundTruthContext.reportParagraphs;
 
@@ -5669,6 +6101,63 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
           },
         ];
 
+  // REFACTOR: Autonomous AI Squad Status Collector (Medis, Cedera, Latihan Terpisah & Sanksi/Kartu)
+  const squadMatchesSummary = [
+    latestFinished
+      ? `Laga Terakhir Selesai: ${latestFinished.homeTeam} ${latestFinished.homeScore ?? 0}-${latestFinished.awayScore ?? 0} ${latestFinished.awayTeam} (${latestFinished.date})`
+      : '',
+    currentHeroMatch
+      ? `Fokus Laga: ${currentHeroMatch.homeTeam} vs ${currentHeroMatch.awayTeam} (${currentHeroMatch.status} • ${currentHeroMatch.date})`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const squadAiUpdates = await collectSquadStatusViaGroqWeb(
+    apiKey,
+    nowWibDateStr,
+    squadMatchesSummary,
+    squadMedicalRss,
+    OFFICIAL_SQUAD_2026_2027.map((p) => p.name),
+    forceRefresh
+  );
+
+  const dynamicPlayers = applyAiSquadStatusUpdates(
+    computeDynamicPlayerStats(
+      OFFICIAL_SQUAD_2026_2027,
+      dynamicFixtures,
+      dynamicTopScorers,
+      liveGoogleHeadlines,
+      currentHeroMatch?.id
+    ),
+    squadAiUpdates
+  );
+
+  const dynamicMedicalBulletins = dynamicPlayers
+    .filter(
+      (p: Player) =>
+        p.fitness.status !== 'fit' ||
+        p.disciplinary?.status === 'red_card_suspended' ||
+        p.disciplinary?.status === 'yellow_card_accumulation'
+    )
+    .map((p: Player) => {
+      const isMedicalIssue = p.fitness.status !== 'fit';
+      const statusLabel = isMedicalIssue
+        ? p.fitness.status
+        : p.disciplinary?.status || 'disciplinary_alert';
+      const condText = isMedicalIssue
+        ? p.fitness.injuryType || p.fitness.notes || 'Pemulihan Fisik'
+        : p.disciplinary?.effectNotice ||
+          p.disciplinary?.suspensionNotice ||
+          p.disciplinary?.badgeText ||
+          'Pemantauan Sanksi/Kartu';
+      return {
+        name: p.name,
+        status: statusLabel,
+        condition: condText,
+      };
+    });
+
   const liveData: GroqSuppliedData = {
     lastUpdated: nowWib,
     source: `${currentHeroMatch.tournament} (Google News RSS + Groq LPU Autonomous Pipeline)`,
@@ -5747,26 +6236,12 @@ Keluarkan HANYA JSON murni tanpa markdown dengan format:
     aclStandings: calculatedAcl,
     shopeeCupStandings: calculatedShopeeCup,
     topScorers: dynamicTopScorers,
-    players: computeDynamicPlayerStats(
-      OFFICIAL_SQUAD_2026_2027,
-      dynamicFixtures,
-      dynamicTopScorers,
-      liveGoogleHeadlines,
-      currentHeroMatch?.id
-    ),
+    players: dynamicPlayers,
     squadMedical: {
-      fitPlayersCount: OFFICIAL_SQUAD_2026_2027.filter((p: Player) => p.fitness.status === 'fit')
+      fitPlayersCount: dynamicPlayers.filter((p: Player) => p.fitness.status === 'fit').length,
+      injuredPlayersCount: dynamicPlayers.filter((p: Player) => p.fitness.status !== 'fit')
         .length,
-      injuredPlayersCount: OFFICIAL_SQUAD_2026_2027.filter(
-        (p: Player) => p.fitness.status !== 'fit'
-      ).length,
-      medicalBulletins: OFFICIAL_SQUAD_2026_2027.filter(
-        (p: Player) => p.fitness.status !== 'fit'
-      ).map((p: Player) => ({
-        name: p.name,
-        status: p.fitness.status,
-        condition: p.fitness.injuryType || 'Pemulihan Fisik',
-      })),
+      medicalBulletins: dynamicMedicalBulletins,
     },
     financialFFP: {
       squadValue: FINANCIAL_OVERVIEW_2026_2027.totalSquadValue,
