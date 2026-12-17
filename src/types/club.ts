@@ -210,6 +210,11 @@ export interface MatchFixture {
     startingXI: ClubPlayerProfile[];
     substitutes: ClubPlayerProfile[];
   };
+  // // REFACTOR: Metadata formasi & verifikasi susunan pemain real-time (FotMob / I-League / AFC Live)
+  persibFormation?: string;
+  opponentFormation?: string;
+  lineupVerified?: boolean;
+  lineupStatusLabel?: string;
   tacticalDuels?: TacticalDuelMatchup[];
   liveMomentumTimeline?: LiveMomentumPoint[];
   videoHighlightUrl?: string;

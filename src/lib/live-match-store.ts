@@ -1,4 +1,5 @@
 import {
+  ClubPlayerProfile,
   MatchEventItem,
   MatchFixture,
   MatchStatsSummary,
@@ -16,6 +17,18 @@ export interface PersistedFixturePatch {
   events?: MatchFixture['events'];
   detailedEvents?: MatchEventItem[];
   statsSummary?: MatchStatsSummary;
+  opponentSquad?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  persibLineup?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  persibFormation?: string;
+  opponentFormation?: string;
+  lineupVerified?: boolean;
+  lineupStatusLabel?: string;
   youtubeHighlightId?: string;
   videoHighlightUrl?: string;
   updatedAt: number;
@@ -255,6 +268,19 @@ export function savePersistedFixturePatch(
     events: nextEvents,
     detailedEvents: nextDetailed,
     statsSummary: nextStats,
+    // // REFACTOR: Persist line-up resmi, formasi & rating real-time saat laga berlangsung atau selesai
+    opponentSquad:
+      fixture.lineupVerified && fixture.opponentSquad?.startingXI?.length
+        ? fixture.opponentSquad
+        : existing?.opponentSquad,
+    persibLineup:
+      fixture.persibLineup?.startingXI?.length
+        ? fixture.persibLineup
+        : existing?.persibLineup,
+    persibFormation: fixture.persibFormation || existing?.persibFormation,
+    opponentFormation: fixture.opponentFormation || existing?.opponentFormation,
+    lineupVerified: Boolean(fixture.lineupVerified || existing?.lineupVerified),
+    lineupStatusLabel: fixture.lineupStatusLabel || existing?.lineupStatusLabel,
     youtubeHighlightId: fixture.youtubeHighlightId || existing?.youtubeHighlightId,
     videoHighlightUrl: cleanVideoUrl(fixture.videoHighlightUrl) || cleanVideoUrl(existing?.videoHighlightUrl),
     updatedAt: Date.now(),

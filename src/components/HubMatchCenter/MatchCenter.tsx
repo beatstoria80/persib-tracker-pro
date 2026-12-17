@@ -26,6 +26,7 @@ import {
   Film,
 } from 'lucide-react';
 import {
+  ClubPlayerProfile,
   MatchFixture,
   Player,
   LeagueStandingRow,
@@ -66,6 +67,48 @@ const DEFAULT_PERSIB_PITCH_LINEUP: TacticalPlayerPos[] = [
   { id: 'p-lw', name: 'Luka Menalo', number: 9, x: 42, y: 18 },
   { id: 'p-cf', name: 'Balša Sekulić', number: 99, x: 47, y: 50 },
 ];
+
+interface PlayerLiveEventBadge {
+  goals: number;
+  yellowCard: boolean;
+  redCard: boolean;
+  subOutMinute?: string;
+  subInMinute?: string;
+}
+
+function getLiveEventBadgeForPlayer(
+  playerName: string,
+  events: MatchFixture['detailedEvents']
+): PlayerLiveEventBadge {
+  const badge: PlayerLiveEventBadge = { goals: 0, yellowCard: false, redCard: false };
+  if (!playerName || !events || events.length === 0) return badge;
+  const clean = playerName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const lastTok = clean.split(/\s+/).slice(-1)[0] || clean;
+  const nameMatches = (candidate?: string): boolean => {
+    if (!candidate) return false;
+    const cClean = candidate.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    return (
+      cClean === clean ||
+      cClean.includes(clean) ||
+      clean.includes(cClean) ||
+      (lastTok.length >= 4 && cClean.includes(lastTok))
+    );
+  };
+
+  for (const ev of events) {
+    if (ev.type === 'goal' && nameMatches(ev.player)) {
+      badge.goals += 1;
+    } else if (ev.type === 'yellow_card' && nameMatches(ev.player)) {
+      badge.yellowCard = true;
+    } else if (ev.type === 'red_card' && nameMatches(ev.player)) {
+      badge.redCard = true;
+    } else if (ev.type === 'sub') {
+      if (nameMatches(ev.player)) badge.subInMinute = ev.minute;
+      if (nameMatches(ev.subOut)) badge.subOutMinute = ev.minute;
+    }
+  }
+  return badge;
+}
 
 function resolvePitchPositionsForFixture(
   rawPositions: TacticalPlayerPos[] | undefined,
@@ -256,19 +299,26 @@ function ClubThumb({ name, logoUrl }: { name: string; logoUrl?: string }) {
   );
 }
 
-// Helper component for Tactical Pitch Player Node with isolated state
+// Helper component for Tactical Pitch Player Node with live event badges (goal, card, sub, rating)
 function TacticalPlayerNode({
   pos,
   fullPlayer,
   onSelectPlayer,
   hasScored,
+  liveBadge,
+  liveRating,
+  isVerifiedLineup,
 }: {
   pos: TacticalPlayerPos;
   fullPlayer?: Player;
   onSelectPlayer: (player: Player) => void;
   hasScored?: boolean;
+  liveBadge?: PlayerLiveEventBadge;
+  liveRating?: number;
+  isVerifiedLineup?: boolean;
 }) {
   const [hasError, setHasError] = useState(false);
+  const goalCount = liveBadge?.goals ?? (hasScored ? 1 : 0);
 
   return (
     <div
@@ -283,14 +333,45 @@ function TacticalPlayerNode({
     >
       <div className="relative">
         {/* Goal Indicator Pill if Scored in Live Match */}
-        {hasScored && (
-          <span className="absolute -top-2 -left-1 text-[11px] filter drop-shadow-md z-20 animate-bounce">
-            ⚽
+        {goalCount > 0 && (
+          <span className="absolute -top-2 -left-1.5 px-1 rounded-full bg-emerald-600 text-white text-[9px] font-black shadow-md z-20 flex items-center gap-0.5">
+            ⚽{goalCount > 1 ? `×${goalCount}` : ''}
+          </span>
+        )}
+
+        {/* Yellow / Red Card Badge */}
+        {(liveBadge?.yellowCard || liveBadge?.redCard) && (
+          <span
+            className={`absolute -top-2 -right-1.5 w-3 h-3.5 rounded-[2px] border border-white shadow-md z-20 ${
+              liveBadge.redCard ? 'bg-red-600' : 'bg-amber-400'
+            }`}
+          />
+        )}
+
+        {/* Subbed-off arrow badge */}
+        {liveBadge?.subOutMinute && (
+          <span className="absolute -bottom-1 -left-1.5 px-1 rounded-full bg-rose-600/95 text-white font-mono text-[7px] font-black shadow-sm z-20">
+            🔻{liveBadge.subOutMinute}
+          </span>
+        )}
+
+        {/* Live Rating Pill */}
+        {isVerifiedLineup && typeof liveRating === 'number' && liveRating > 0 && (
+          <span
+            className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1 rounded text-[7.5px] font-mono font-black shadow-sm z-20 ${
+              liveRating >= 8.0
+                ? 'bg-emerald-500 text-slate-950'
+                : liveRating >= 7.0
+                ? 'bg-cyan-400 text-slate-950'
+                : 'bg-amber-400 text-slate-950'
+            }`}
+          >
+            {liveRating.toFixed(1)}
           </span>
         )}
 
         {/* Round Player Avatar Node - Clean Photo WITHOUT any text covering the face */}
-        <div className="w-10 h-10 rounded-full ring-2 ring-white/95 dark:ring-slate-700 shadow-xl overflow-hidden bg-slate-900 group-hover:scale-110 group-hover:ring-cyan-300 transition-all flex items-center justify-center p-0.5">
+        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full ring-2 ring-white/95 dark:ring-cyan-400/80 shadow-xl overflow-hidden bg-slate-900 group-hover:scale-110 group-hover:ring-cyan-300 transition-all flex items-center justify-center p-0.5">
           {!hasError ? (
             <img
               src={getPlayerAvatar(pos.name)}
@@ -313,9 +394,318 @@ function TacticalPlayerNode({
       </div>
 
       {/* Player Name Pill */}
-      <span className="mt-1 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[9px] font-bold text-white shadow-md whitespace-nowrap tracking-tight group-hover:bg-blue-700 transition-colors">
+      <span className="mt-1 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[8.5px] sm:text-[9px] font-bold text-white shadow-md whitespace-nowrap tracking-tight group-hover:bg-blue-700 transition-colors max-w-[74px] truncate">
         {pos.name}
       </span>
+    </div>
+  );
+}
+
+// // REFACTOR: Komponen bersama 2D Formasi Real-Live setara FotMob/Sofascore (dipakai di Tab Laga & Tab Taktik agar zero duplikasi)
+function LiveDualFormationPitch({
+  currentFixture,
+  opponentTeamName,
+  opponentSquadData,
+  opponentFormation,
+  persibFormation,
+  persibPositions,
+  persibBench,
+  opponentBench,
+  taktikClashMode,
+  players,
+  matchScorers,
+  onSelectPlayer,
+  ballPos,
+  isPro,
+}: {
+  currentFixture: MatchFixture;
+  opponentTeamName: string;
+  opponentSquadData: { startingXI: ClubPlayerProfile[]; substitutes: ClubPlayerProfile[] };
+  opponentFormation: string;
+  persibFormation: string;
+  persibPositions: TacticalPlayerPos[];
+  persibBench: Player[];
+  opponentBench: ClubPlayerProfile[];
+  taktikClashMode: 'dual' | 'persib' | 'opponent';
+  players: Player[];
+  matchScorers: Set<string>;
+  onSelectPlayer: (player: Player) => void;
+  ballPos?: { x: number; y: number };
+  isPro: boolean;
+}) {
+  const isVerified = Boolean(currentFixture.lineupVerified);
+  const statusLabel =
+    currentFixture.lineupStatusLabel ||
+    (isVerified
+      ? 'Line-up Resmi Live (Sumber Kompetisi)'
+      : currentFixture.status === 'LIVE'
+      ? 'Sinkronisasi Starting XI Live...'
+      : 'Proyeksi Taktikal Pra-Laga (Resmi ±60m Kick-off)');
+
+  const findPersibPlayer = (name: string, num: number): Player | undefined =>
+    players.find(
+      (p) =>
+        p.number === num ||
+        p.name.toLowerCase().includes(name.toLowerCase()) ||
+        name.toLowerCase().includes(p.name.toLowerCase())
+    );
+
+  return (
+    <div className="space-y-2.5">
+      {/* Live Official Formation & Verification Banner */}
+      <div
+        className={`px-3 py-2 rounded-2xl border flex items-center justify-between gap-2 text-[10px] ${
+          isPro ? 'bg-slate-900/80 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isVerified ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
+            }`}
+          />
+          <span className="font-extrabold truncate">{statusLabel}</span>
+        </div>
+        <div className="flex items-center gap-1.5 font-mono font-black shrink-0 text-[9.5px]">
+          <span className="px-1.5 py-0.5 rounded bg-blue-600/15 text-blue-600 dark:text-cyan-300 border border-blue-500/25">
+            PERSIB {persibFormation}
+          </span>
+          <span className="text-slate-400">vs</span>
+          <span className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/25">
+            {opponentFormation}
+          </span>
+        </div>
+      </div>
+
+      {/* 2D Green Football Pitch Canvas */}
+      <div className="relative w-full h-[520px] rounded-2xl bg-gradient-to-b from-emerald-950 via-emerald-800 to-emerald-950 border-2 border-emerald-500/50 overflow-hidden shadow-inner select-none">
+        {/* Pitch Grass Stripes */}
+        <div className="absolute inset-0 flex flex-col pointer-events-none opacity-20">
+          <div className="flex-1 bg-white/5" />
+          <div className="flex-1 bg-transparent" />
+          <div className="flex-1 bg-white/5" />
+          <div className="flex-1 bg-transparent" />
+          <div className="flex-1 bg-white/5" />
+          <div className="flex-1 bg-transparent" />
+        </div>
+
+        {/* Pitch White Markings */}
+        <div className="absolute inset-2 border border-white/30 rounded-xl pointer-events-none" />
+        <div className="absolute top-1/2 left-2 right-2 h-[1px] bg-white/30 pointer-events-none" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-white/30 pointer-events-none flex items-center justify-center">
+          <div className="w-1.5 h-1.5 rounded-full bg-white/50" />
+        </div>
+
+        {/* Top Penalty Area (Opponent Box) */}
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 w-44 h-20 border-b border-x border-white/30 pointer-events-none">
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-8 border-b border-x border-white/30" />
+        </div>
+
+        {/* Bottom Penalty Area (Persib Box) */}
+        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-44 h-20 border-t border-x border-white/30 pointer-events-none">
+          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-20 h-8 border-t border-x border-white/30" />
+        </div>
+
+        {/* Team Formation Watermarks */}
+        <div className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-black/55 backdrop-blur-xs border border-white/10 text-[9px] font-mono font-bold text-white/80 tracking-wider uppercase max-w-[165px] truncate pointer-events-none z-0">
+          {opponentTeamName} ({opponentFormation})
+        </div>
+        <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/55 backdrop-blur-xs border border-cyan-400/25 text-[9px] font-mono font-bold text-cyan-300/85 tracking-wider uppercase max-w-[165px] truncate pointer-events-none z-0">
+          PERSIB BANDUNG ({persibFormation})
+        </div>
+
+        {/* Center / Animated Ball */}
+        <div
+          className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-700 ease-out z-20 pointer-events-none"
+          style={{
+            bottom: taktikClashMode === 'persib' && ballPos ? `${ballPos.x}%` : '50%',
+            left: taktikClashMode === 'persib' && ballPos ? `${ballPos.y}%` : '50%',
+          }}
+        >
+          <span className="inline-block text-base filter drop-shadow-md animate-bounce">
+            ⚽
+          </span>
+        </div>
+
+        {/* Opponent Starting XI Nodes */}
+        {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') &&
+          opponentSquadData.startingXI.map((opp) => {
+            const oppAsPlayer = convertOpponentPlayerToPlayer(opp, opponentTeamName);
+            const rawX = opp.pitchX !== undefined ? opp.pitchX : 75;
+            const posY = opp.pitchY !== undefined ? opp.pitchY : 50;
+            const posX =
+              taktikClashMode === 'dual'
+                ? Math.round(45 + ((rawX - 35) / 55) * 35)
+                : Math.round(20 + ((rawX - 35) / 55) * 60);
+
+            const oppHasScored = playerMatchesScorer(opp.name, matchScorers);
+            const oppBadge = getLiveEventBadgeForPlayer(opp.name, currentFixture.detailedEvents);
+            const oppGoals = oppBadge.goals > 0 ? oppBadge.goals : oppHasScored ? 1 : 0;
+
+            return (
+              <div
+                key={opp.id}
+                onClick={() => onSelectPlayer(oppAsPlayer)}
+                style={{ bottom: `${posX}%`, left: `${posY}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10 hover:z-30 transition-all duration-700 active:scale-90"
+              >
+                <div className="relative">
+                  {oppGoals > 0 && (
+                    <span className="absolute -top-2 -left-1.5 px-1 rounded-full bg-emerald-600 text-white text-[9px] font-black shadow-md z-20">
+                      ⚽{oppGoals > 1 ? `×${oppGoals}` : ''}
+                    </span>
+                  )}
+                  {(oppBadge.yellowCard || oppBadge.redCard) && (
+                    <span
+                      className={`absolute -top-2 -right-1.5 w-3 h-3.5 rounded-[2px] border border-white shadow-md z-20 ${
+                        oppBadge.redCard ? 'bg-red-600' : 'bg-amber-400'
+                      }`}
+                    />
+                  )}
+                  {oppBadge.subOutMinute && (
+                    <span className="absolute -bottom-1 -left-1.5 px-1 rounded-full bg-rose-600/95 text-white font-mono text-[7px] font-black shadow-sm z-20">
+                      🔻{oppBadge.subOutMinute}
+                    </span>
+                  )}
+                  {isVerified && typeof opp.rating === 'number' && opp.rating > 0 && (
+                    <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1 rounded text-[7.5px] font-mono font-black bg-amber-400 text-slate-950 shadow-sm z-20">
+                      {opp.rating.toFixed(1)}
+                    </span>
+                  )}
+                  <div className="w-8 h-8 rounded-full border-2 border-red-500 overflow-hidden shadow-lg bg-slate-900 group-hover:scale-110 transition-transform">
+                    <img
+                      src={opp.avatarUrl}
+                      alt={opp.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                          opp.name
+                        )}&background=dc2626&color=ffffff&bold=true`;
+                      }}
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white font-mono font-black text-[8px] flex items-center justify-center border border-white">
+                    {opp.number}
+                  </span>
+                </div>
+                <span className="mt-0.5 px-1.5 py-0.2 rounded bg-black/80 backdrop-blur-xs text-[8px] font-bold text-white whitespace-nowrap shadow-xs max-w-[72px] truncate">
+                  {opp.name.split(' ').slice(0, 2).join(' ')}
+                </span>
+              </div>
+            );
+          })}
+
+        {/* PERSIB Starting XI Nodes */}
+        {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
+          persibPositions.map((pos) => {
+            const fullPlayer = findPersibPlayer(pos.name, pos.number);
+            const hasScored = playerMatchesScorer(pos.name, matchScorers);
+            const liveBadge = getLiveEventBadgeForPlayer(pos.name, currentFixture.detailedEvents);
+            const matchedPersibProfile = currentFixture.persibLineup?.startingXI?.find(
+              (lp) => lp.number === pos.number || lp.name.toLowerCase() === pos.name.toLowerCase()
+            );
+
+            return (
+              <TacticalPlayerNode
+                key={pos.id}
+                pos={pos}
+                fullPlayer={fullPlayer}
+                onSelectPlayer={onSelectPlayer}
+                hasScored={hasScored}
+                liveBadge={liveBadge}
+                liveRating={matchedPersibProfile?.rating}
+                isVerifiedLineup={isVerified}
+              />
+            );
+          })}
+      </div>
+
+      {/* Live Bench / Substitutes Strip matching Sofascore/FotMob Match Lineup UX */}
+      {(persibBench.length > 0 || opponentBench.length > 0) && (
+        <div
+          className={`p-3 rounded-2xl border space-y-2 ${
+            isPro ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[10px] font-mono font-black uppercase text-slate-400">
+            <span>🔁 Bangku Cadangan Resmi</span>
+            <span>{isVerified ? 'Matchday Bench' : 'Rotasi Siap Turun'}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px]">
+            {(taktikClashMode === 'dual' || taktikClashMode === 'persib') && persibBench.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[9.5px] font-black text-blue-600 dark:text-cyan-400">
+                  PERSIB Bandung ({persibBench.length})
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {persibBench.slice(0, 9).map((sub) => {
+                    const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => onSelectPlayer(sub)}
+                        className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
+                          evB.subInMinute
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                            : isPro
+                            ? 'bg-slate-900 border-slate-800 text-slate-200'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <span className="font-mono text-[9px] text-blue-500">#{sub.number}</span>
+                        <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
+                        {evB.subInMinute && (
+                          <span className="text-[8.5px] font-mono font-black text-emerald-500">
+                            🔼{evB.subInMinute}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') && opponentBench.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[9.5px] font-black text-red-500">
+                  {opponentTeamName} ({opponentBench.length})
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {opponentBench.slice(0, 9).map((sub) => {
+                    const subPlayer = convertOpponentPlayerToPlayer(sub, opponentTeamName);
+                    const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => onSelectPlayer(subPlayer)}
+                        className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
+                          evB.subInMinute
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                            : isPro
+                            ? 'bg-slate-900 border-slate-800 text-slate-200'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <span className="font-mono text-[9px] text-red-500">#{sub.number}</span>
+                        <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
+                        {evB.subInMinute && (
+                          <span className="text-[8.5px] font-mono font-black text-emerald-500">
+                            🔼{evB.subInMinute}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -668,6 +1058,62 @@ export function MatchCenter() {
   const opponentLogo = isPersibHome ? currentFixture.awayLogo : currentFixture.homeLogo;
   const opponentSquadData = currentFixture.opponentSquad || getOpponentSquad(opponentTeamName);
   const opponentProfile = getClubProfile(opponentTeamName);
+  // // REFACTOR: Prioritaskan susunan 11 pemain & formasi resmi real-time (FotMob / Match Center) jika sudah rilis
+  const hasOfficialPersibXI = Boolean(
+    currentFixture.persibLineup?.startingXI && currentFixture.persibLineup.startingXI.length === 11
+  );
+  const resolvedPersibFormation = currentFixture.persibFormation || '4-2-3-1';
+  const resolvedOpponentFormation =
+    currentFixture.opponentFormation || opponentProfile.preferredFormation;
+  const resolvedPersibPitchPositions: TacticalPlayerPos[] = useMemo(() => {
+    if (hasOfficialPersibXI && currentFixture.persibLineup?.startingXI) {
+      return currentFixture.persibLineup.startingXI.map((lp, idx) => {
+        const baseFallback =
+          DEFAULT_PERSIB_PITCH_LINEUP[idx] || { id: lp.id, name: lp.name, number: lp.number, x: 25, y: 50 };
+        return {
+          id: `live-${lp.id}-${idx}`,
+          name: lp.name.split(' ').slice(0, 2).join(' '),
+          number: lp.number,
+          x: typeof lp.pitchX === 'number' ? lp.pitchX : baseFallback.x,
+          y: typeof lp.pitchY === 'number' ? lp.pitchY : baseFallback.y,
+        };
+      });
+    }
+    return resolvePitchPositionsForFixture(
+      currentTacticalPhase.playerPositions,
+      suspendedReplacementsMap
+    );
+  }, [hasOfficialPersibXI, currentFixture.persibLineup, currentTacticalPhase.playerPositions, suspendedReplacementsMap]);
+
+  const displayedPersibXI: Player[] = useMemo(() => {
+    if (hasOfficialPersibXI && currentFixture.persibLineup?.startingXI) {
+      return currentFixture.persibLineup.startingXI.map((lp) => {
+        const matched = players.find(
+          (p) =>
+            p.number === lp.number ||
+            p.name.toLowerCase() === lp.name.toLowerCase() ||
+            lp.name.toLowerCase().includes(p.name.toLowerCase())
+        );
+        return matched || convertOpponentPlayerToPlayer(lp, 'PERSIB Bandung');
+      });
+    }
+    return startingXI;
+  }, [hasOfficialPersibXI, currentFixture.persibLineup, players, startingXI]);
+
+  const displayedPersibSubs: Player[] = useMemo(() => {
+    if (hasOfficialPersibXI && currentFixture.persibLineup?.substitutes?.length) {
+      return currentFixture.persibLineup.substitutes.map((lp) => {
+        const matched = players.find(
+          (p) =>
+            p.number === lp.number ||
+            p.name.toLowerCase() === lp.name.toLowerCase() ||
+            lp.name.toLowerCase().includes(p.name.toLowerCase())
+        );
+        return matched || convertOpponentPlayerToPlayer(lp, 'PERSIB Bandung');
+      });
+    }
+    return substitutes;
+  }, [hasOfficialPersibXI, currentFixture.persibLineup, players, substitutes]);
 
   // Dynamic set of goal scorers in active match for 2D tactical pitch highlight
   const matchScorers = useMemo(() => {
@@ -1810,7 +2256,7 @@ export function MatchCenter() {
                             </h4>
                           </div>
                           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-red-500/15 text-red-600 dark:text-red-400 font-bold">
-                            {opponentProfile.preferredFormation}
+                            {resolvedOpponentFormation}
                           </span>
                         </div>
 
@@ -1818,7 +2264,11 @@ export function MatchCenter() {
                         <div>
                           <div className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase mb-2 flex items-center justify-between">
                             <span>Starting XI ({opponentSquadData.startingXI.length} Pemain)</span>
-                            <span className="text-emerald-500">Terverifikasi Kick-Off</span>
+                            <span className={currentFixture.lineupVerified ? 'text-emerald-500' : 'text-amber-500'}>
+                              {currentFixture.lineupVerified
+                                ? '✅ Line-up Resmi Live'
+                                : '📋 Proyeksi Pra-Laga (±60m Kick-off)'}
+                            </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {opponentSquadData.startingXI.map((opp) => {
@@ -1916,18 +2366,20 @@ export function MatchCenter() {
                             </h4>
                           </div>
                           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-600/15 text-blue-600 dark:text-cyan-400 font-bold">
-                            4-2-3-1 Modern Pangeran Biru
+                            {resolvedPersibFormation} Pangeran Biru
                           </span>
                         </div>
 
                         {/* Persib Starting XI */}
                         <div>
                           <div className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase mb-2 flex items-center justify-between">
-                            <span>Starting XI ({startingXI.length} Pemain Sah)</span>
-                            <span className="text-emerald-500">100% Layak Tampil</span>
+                            <span>Starting XI ({displayedPersibXI.length} Pemain Sah)</span>
+                            <span className={hasOfficialPersibXI ? 'text-emerald-500' : 'text-cyan-500'}>
+                              {hasOfficialPersibXI ? '✅ Line-up Resmi Live' : '📋 Proyeksi 100% Layak'}
+                            </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {startingXI.map((player) => {
+                            {displayedPersibXI.map((player) => {
                               const fixtureAvail = availabilityById.get(player.id);
                               const isPromotedReplacement = promotedStarterIds.has(player.id);
                               return (
@@ -2034,13 +2486,13 @@ export function MatchCenter() {
                         )}
 
                         {/* Persib Substitutes */}
-                        {substitutes.length > 0 && (
+                        {displayedPersibSubs.length > 0 && (
                           <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
                             <div className="text-[10px] font-mono font-bold text-slate-400 uppercase mb-2">
-                              Pemain Cadangan / Substitutes ({substitutes.length} Pemain)
+                              Pemain Cadangan / Substitutes ({displayedPersibSubs.length} Pemain)
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {substitutes.map((player) => (
+                              {displayedPersibSubs.map((player) => (
                                 <div
                                   key={player.id}
                                   onClick={() => setSelectedPlayer(player)}
@@ -2235,126 +2687,23 @@ export function MatchCenter() {
                       </button>
                     </div>
 
-                    {/* 2D Green Football Pitch Canvas */}
-                    <div className="relative w-full h-[520px] rounded-2xl bg-gradient-to-b from-emerald-950 via-emerald-800 to-emerald-950 border-2 border-emerald-500/50 overflow-hidden shadow-inner select-none">
-                      {/* Pitch Grass Stripes */}
-                      <div className="absolute inset-0 flex flex-col pointer-events-none opacity-20">
-                        <div className="flex-1 bg-white/5" />
-                        <div className="flex-1 bg-transparent" />
-                        <div className="flex-1 bg-white/5" />
-                        <div className="flex-1 bg-transparent" />
-                        <div className="flex-1 bg-white/5" />
-                        <div className="flex-1 bg-transparent" />
-                      </div>
-
-                      {/* Pitch White Markings */}
-                      <div className="absolute inset-2 border border-white/30 rounded-xl pointer-events-none" />
-                      <div className="absolute top-1/2 left-2 right-2 h-[1px] bg-white/30 pointer-events-none" />
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-white/30 pointer-events-none flex items-center justify-center">
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/50" />
-                      </div>
-
-                      {/* Top Penalty Area (Opponent Box) */}
-                      <div className="absolute top-2 left-1/2 -translate-x-1/2 w-44 h-20 border-b border-x border-white/30 pointer-events-none">
-                        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-8 border-b border-x border-white/30" />
-                      </div>
-
-                      {/* Bottom Penalty Area (Persib Box) */}
-                      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-44 h-20 border-t border-x border-white/30 pointer-events-none">
-                        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-20 h-8 border-t border-x border-white/30" />
-                      </div>
-
-                      {/* Team Name Watermarks - Anchored cleanly in corners to prevent overlap */}
-                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-black/50 backdrop-blur-xs border border-white/10 text-[9px] font-mono font-bold text-white/70 tracking-wider uppercase max-w-[140px] truncate pointer-events-none z-0">
-                        {opponentTeamName} ({opponentProfile.preferredFormation})
-                      </div>
-                      <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/50 backdrop-blur-xs border border-cyan-400/20 text-[9px] font-mono font-bold text-cyan-300/70 tracking-wider uppercase max-w-[140px] truncate pointer-events-none z-0">
-                        PERSIB BANDUNG (4-2-3-1)
-                      </div>
-
-                      {/* Center Ball ⚽ */}
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
-                        <span className="inline-block text-base filter drop-shadow-md animate-bounce">
-                          ⚽
-                        </span>
-                      </div>
-
-                      {/* Dual Bentrok & Opponent Mode: Balanced Spacing & Zero Frame Clipping */}
-                      {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') &&
-                        opponentSquadData.startingXI.map((opp) => {
-                          const oppAsPlayer = convertOpponentPlayerToPlayer(opp, opponentTeamName);
-                          const rawX = opp.pitchX !== undefined ? opp.pitchX : 75;
-                          const posY = opp.pitchY !== undefined ? opp.pitchY : 50;
-
-                          // REFACTOR: Lower opponent coins downward to eliminate top frame clipping and balance formation
-                          // In dual: map rawX [35..90] to [43..80] so GK sits safely at 80% with ample headroom
-                          // In solo opponent: map rawX [35..90] to [20..80] to evenly utilize pitch without empty voids
-                          const posX =
-                            taktikClashMode === 'dual'
-                              ? Math.round(43 + ((rawX - 35) / 55) * 37)
-                              : Math.round(20 + ((rawX - 35) / 55) * 60);
-
-                          const oppHasScored = playerMatchesScorer(opp.name, matchScorers);
-
-                          return (
-                            <div
-                              key={opp.id}
-                              onClick={() => setSelectedPlayer(oppAsPlayer)}
-                              style={{ bottom: `${posX}%`, left: `${posY}%` }}
-                              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10 transition-transform active:scale-90"
-                            >
-                              <div className="relative">
-                                {oppHasScored && (
-                                  <span className="absolute -top-2 -left-1 text-[11px] filter drop-shadow-md z-20 animate-bounce">
-                                    ⚽
-                                  </span>
-                                )}
-                                <div className="w-8 h-8 rounded-full border-2 border-red-500 overflow-hidden shadow-lg bg-slate-900 group-hover:scale-110 transition-transform">
-                                  <img
-                                    src={opp.avatarUrl}
-                                    alt={opp.name}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover object-top"
-                                    onError={(e) => {
-                                      (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                                        opp.name
-                                      )}&background=dc2626&color=ffffff&bold=true`;
-                                    }}
-                                  />
-                                </div>
-                                <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white font-mono font-black text-[8px] flex items-center justify-center border border-white">
-                                  {opp.number}
-                                </span>
-                              </div>
-                              <span className="mt-0.5 px-1.5 py-0.2 rounded bg-black/75 backdrop-blur-xs text-[8px] font-bold text-white whitespace-nowrap shadow-xs">
-                                {opp.name.split(' ').slice(0, 2).join(' ')}
-                              </span>
-                            </div>
-                          );
-                        })}
-
-                      {/* Persib XI on lower half (bottom: 6% to 46%) */}
-                      {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
-                        resolvePitchPositionsForFixture(
-                          currentTacticalPhase.playerPositions,
-                          suspendedReplacementsMap
-                        ).map((pos) => {
-                          const fullPlayer = players.find(
-                            (p) => p.number === pos.number || p.name.toLowerCase().includes(pos.name.toLowerCase())
-                          );
-                          const hasScored = playerMatchesScorer(pos.name, matchScorers);
-
-                          return (
-                            <TacticalPlayerNode
-                              key={pos.id}
-                              pos={pos}
-                              fullPlayer={fullPlayer}
-                              onSelectPlayer={setSelectedPlayer}
-                              hasScored={hasScored}
-                            />
-                          );
-                        })}
-                    </div>
+                    {/* // REFACTOR: Pakai komponen terpadu LiveDualFormationPitch yang membaca formasi & 11 starter live resmi */}
+                    <LiveDualFormationPitch
+                      currentFixture={currentFixture}
+                      opponentTeamName={opponentTeamName}
+                      opponentSquadData={opponentSquadData}
+                      opponentFormation={resolvedOpponentFormation}
+                      persibFormation={resolvedPersibFormation}
+                      persibPositions={resolvedPersibPitchPositions}
+                      persibBench={displayedPersibSubs}
+                      opponentBench={opponentSquadData.substitutes}
+                      taktikClashMode={taktikClashMode}
+                      players={players}
+                      matchScorers={matchScorers}
+                      onSelectPlayer={setSelectedPlayer}
+                      ballPos={currentTacticalPhase.ballPos}
+                      isPro={isPro}
+                    />
 
                     <div className="text-center">
                       <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
@@ -3810,10 +4159,10 @@ export function MatchCenter() {
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h3 className={`text-xs sm:text-sm font-black tracking-tight whitespace-nowrap ${isPro ? 'text-white' : 'text-slate-950'}`}>
                     {taktikClashMode === 'dual'
-                      ? `Bentrok Taktikal: Persib (4-2-3-1) vs ${opponentTeamName} (${opponentProfile.preferredFormation})`
+                      ? `Bentrok Taktikal: Persib (${resolvedPersibFormation}) vs ${opponentTeamName} (${resolvedOpponentFormation})`
                       : taktikClashMode === 'opponent'
-                      ? `Formasi ${opponentTeamName}: ${opponentProfile.preferredFormation}`
-                      : 'Formasi Visual 4-2-3-1 Persib Bandung'}
+                      ? `Formasi ${opponentTeamName}: ${resolvedOpponentFormation}`
+                      : `Formasi Visual ${resolvedPersibFormation} Persib Bandung`}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-blue-600/15 border border-blue-600/30 text-blue-700 dark:text-cyan-300 font-mono text-[9px] font-black uppercase whitespace-nowrap">
                     {taktikClashMode === 'opponent' ? opponentProfile.headCoach : 'Igor Tolic'}
@@ -3881,130 +4230,23 @@ export function MatchCenter() {
               </div>
             )}
 
-            {/* 2D Green Football Pitch Canvas */}
-            <div className="relative w-full h-[520px] rounded-2xl bg-gradient-to-b from-emerald-950 via-emerald-800 to-emerald-950 border-2 border-emerald-500/50 overflow-hidden shadow-inner select-none">
-              {/* Pitch Grass Stripes */}
-              <div className="absolute inset-0 flex flex-col pointer-events-none opacity-20">
-                <div className="flex-1 bg-white/5" />
-                <div className="flex-1 bg-transparent" />
-                <div className="flex-1 bg-white/5" />
-                <div className="flex-1 bg-transparent" />
-                <div className="flex-1 bg-white/5" />
-                <div className="flex-1 bg-transparent" />
-              </div>
-
-              {/* Pitch White Markings */}
-              <div className="absolute inset-2 border border-white/30 rounded-xl pointer-events-none" />
-              <div className="absolute top-1/2 left-2 right-2 h-[1px] bg-white/30 pointer-events-none" />
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-white/30 pointer-events-none flex items-center justify-center">
-                <div className="w-1.5 h-1.5 rounded-full bg-white/50" />
-              </div>
-
-              {/* Top Penalty Area (Opponent Box) */}
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 w-44 h-20 border-b border-x border-white/30 pointer-events-none">
-                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-8 border-b border-x border-white/30" />
-              </div>
-
-              {/* Bottom Penalty Area (Persib Box) */}
-              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-44 h-20 border-t border-x border-white/30 pointer-events-none">
-                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-20 h-8 border-t border-x border-white/30" />
-              </div>
-
-              {/* Watermarks - Anchored cleanly in corners to prevent overlap */}
-              <div className="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-black/50 backdrop-blur-xs border border-white/10 text-[9px] font-mono font-bold text-white/70 tracking-wider uppercase max-w-[140px] truncate pointer-events-none z-0">
-                {opponentTeamName} ({opponentProfile.preferredFormation})
-              </div>
-              <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/50 backdrop-blur-xs border border-cyan-400/20 text-[9px] font-mono font-bold text-cyan-300/70 tracking-wider uppercase max-w-[140px] truncate pointer-events-none z-0">
-                PERSIB (4-2-3-1)
-              </div>
-
-              {/* Animated or Centered Football ⚽ */}
-              <div
-                className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-700 ease-out z-20 pointer-events-none"
-                style={{
-                  bottom: taktikClashMode === 'persib' && currentTacticalPhase.ballPos ? `${currentTacticalPhase.ballPos.x}%` : '50%',
-                  left: taktikClashMode === 'persib' && currentTacticalPhase.ballPos ? `${currentTacticalPhase.ballPos.y}%` : '50%',
-                }}
-              >
-                <span className="inline-block text-base filter drop-shadow-md animate-bounce">
-                  ⚽
-                </span>
-              </div>
-
-              {/* Opponent Starting XI Nodes: Balanced Spacing & Zero Frame Clipping */}
-              {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') &&
-                opponentSquadData.startingXI.map((opp) => {
-                  const oppAsPlayer = convertOpponentPlayerToPlayer(opp, opponentTeamName);
-                  const rawX = opp.pitchX !== undefined ? opp.pitchX : 75;
-                  const posY = opp.pitchY !== undefined ? opp.pitchY : 50;
-
-                  // REFACTOR: Lower opponent coins downward to eliminate top frame clipping and balance formation
-                  const posX =
-                    taktikClashMode === 'dual'
-                      ? Math.round(43 + ((rawX - 35) / 55) * 37)
-                      : Math.round(20 + ((rawX - 35) / 55) * 60);
-
-                  const oppHasScored = playerMatchesScorer(opp.name, matchScorers);
-
-                  return (
-                    <div
-                      key={opp.id}
-                      onClick={() => setSelectedPlayer(oppAsPlayer)}
-                      style={{ bottom: `${posX}%`, left: `${posY}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10 transition-transform active:scale-90"
-                    >
-                      <div className="relative">
-                        {oppHasScored && (
-                          <span className="absolute -top-2 -left-1 text-[11px] filter drop-shadow-md z-20 animate-bounce">
-                            ⚽
-                          </span>
-                        )}
-                        <div className="w-8 h-8 rounded-full border-2 border-red-500 overflow-hidden shadow-lg bg-slate-900 group-hover:scale-110 transition-transform">
-                          <img
-                            src={opp.avatarUrl}
-                            alt={opp.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-top"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                                opp.name
-                              )}&background=dc2626&color=ffffff&bold=true`;
-                            }}
-                          />
-                        </div>
-                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white font-mono font-black text-[8px] flex items-center justify-center border border-white">
-                          {opp.number}
-                        </span>
-                      </div>
-                      <span className="mt-0.5 px-1.5 py-0.2 rounded bg-black/75 backdrop-blur-xs text-[8px] font-bold text-white whitespace-nowrap shadow-xs">
-                        {opp.name.split(' ').slice(0, 2).join(' ')}
-                      </span>
-                    </div>
-                  );
-                })}
-
-              {/* Persib 11 Starting Players Position Nodes */}
-              {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
-                resolvePitchPositionsForFixture(
-                  currentTacticalPhase.playerPositions,
-                  suspendedReplacementsMap
-                ).map((pos) => {
-                  const fullPlayer = players.find(
-                    (p) => p.number === pos.number || p.name.toLowerCase().includes(pos.name.toLowerCase())
-                  );
-                  const hasScored = playerMatchesScorer(pos.name, matchScorers);
-
-                  return (
-                    <TacticalPlayerNode
-                      key={pos.id}
-                      pos={pos}
-                      fullPlayer={fullPlayer}
-                      onSelectPlayer={setSelectedPlayer}
-                      hasScored={hasScored}
-                    />
-                  );
-                })}
-            </div>
+            {/* // REFACTOR: Pakai komponen terpadu LiveDualFormationPitch di sub-tab Taktik agar identik dengan tab Formasi 2D Laga */}
+            <LiveDualFormationPitch
+              currentFixture={currentFixture}
+              opponentTeamName={opponentTeamName}
+              opponentSquadData={opponentSquadData}
+              opponentFormation={resolvedOpponentFormation}
+              persibFormation={resolvedPersibFormation}
+              persibPositions={resolvedPersibPitchPositions}
+              persibBench={displayedPersibSubs}
+              opponentBench={opponentSquadData.substitutes}
+              taktikClashMode={taktikClashMode}
+              players={players}
+              matchScorers={matchScorers}
+              onSelectPlayer={setSelectedPlayer}
+              ballPos={currentTacticalPhase.ballPos}
+              isPro={isPro}
+            />
 
             <div className="mt-2.5 text-center">
               <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400">
@@ -4028,7 +4270,7 @@ export function MatchCenter() {
                     Daftar Skuad Resmi: {opponentTeamName}
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Pelatih: <strong className="text-red-400">{opponentProfile.headCoach}</strong> • Formasi: {opponentProfile.preferredFormation}
+                    Pelatih: <strong className="text-red-400">{opponentProfile.headCoach}</strong> • Formasi: {resolvedOpponentFormation}
                   </p>
                 </div>
                 <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-600 dark:text-red-400 font-black">
@@ -4041,7 +4283,11 @@ export function MatchCenter() {
                 <div>
                   <h4 className="text-[10px] font-mono font-black uppercase tracking-wider mb-2 text-red-500 flex items-center justify-between">
                     <span>11 Pemain Pertama (Starting XI)</span>
-                    <span className="text-emerald-500 font-bold">Terverifikasi Kick-Off</span>
+                    <span className={currentFixture.lineupVerified ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                      {currentFixture.lineupVerified
+                        ? '✅ Line-up Resmi Live'
+                        : '📋 Proyeksi Pra-Laga (±60m Kick-off)'}
+                    </span>
                   </h4>
                   <div className="space-y-2">
                     {opponentSquadData.startingXI.map((opp) => {

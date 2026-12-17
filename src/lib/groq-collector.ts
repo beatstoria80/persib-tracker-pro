@@ -17,6 +17,7 @@ import {
   getOpponentSquad,
 } from '@/data/persib-data';
 import {
+  ClubPlayerProfile,
   Player,
   LeagueStandingRow,
   MatchFixture,
@@ -311,6 +312,15 @@ export function selectPriorityTargetFixture(
           ? persisted.detailedEvents
           : f.detailedEvents,
       statsSummary: persisted.statsSummary || f.statsSummary,
+      opponentSquad:
+        persisted.lineupVerified && persisted.opponentSquad?.startingXI?.length
+          ? persisted.opponentSquad
+          : f.opponentSquad,
+      persibLineup: persisted.persibLineup || f.persibLineup,
+      persibFormation: persisted.persibFormation || f.persibFormation,
+      opponentFormation: persisted.opponentFormation || f.opponentFormation,
+      lineupVerified: persisted.lineupVerified ?? f.lineupVerified,
+      lineupStatusLabel: persisted.lineupStatusLabel || f.lineupStatusLabel,
     };
   });
 
@@ -492,6 +502,29 @@ interface FotMobRawEvent {
   swap?: Array<FotMobSwapPlayer | null> | null;
 }
 
+interface FotMobLineupPlayerRaw {
+  id?: number | string;
+  name?: string;
+  positionId?: number;
+  usualPlayingPositionId?: number | null;
+  shirtNumber?: string | number;
+  countryName?: string;
+  verticalLayout?: { x?: number; y?: number } | null;
+  marketValue?: number;
+  performance?: {
+    rating?: number | null;
+  } | null;
+}
+
+interface FotMobLineupTeamRaw {
+  id?: number;
+  name?: string;
+  formation?: string;
+  starters?: FotMobLineupPlayerRaw[];
+  subs?: FotMobLineupPlayerRaw[];
+  coach?: { name?: string } | null;
+}
+
 interface FotMobNextDataPayload {
   props?: {
     pageProps?: {
@@ -512,6 +545,12 @@ interface FotMobNextDataPayload {
           events?: {
             events?: FotMobRawEvent[];
           };
+        };
+        lineup?: {
+          lineupType?: string;
+          source?: string;
+          homeTeam?: FotMobLineupTeamRaw;
+          awayTeam?: FotMobLineupTeamRaw;
         };
         stats?: {
           Periods?: {
@@ -541,6 +580,18 @@ interface SerpApiLiveSnapshot {
   detailedEvents?: MatchEventItem[];
   events?: MatchFixture['events'];
   scorers?: string[];
+  persibLineup?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  opponentSquad?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  persibFormation?: string;
+  opponentFormation?: string;
+  lineupVerified?: boolean;
+  lineupStatusLabel?: string;
 }
 
 let cachedSerpApiSnapshot: SerpApiLiveSnapshot | null = null;
@@ -599,6 +650,114 @@ interface OfficialMatchPageLiveInfo {
   detailedEvents?: MatchEventItem[];
   events?: MatchFixture['events'];
   scorers?: string[];
+  persibLineup?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  opponentSquad?: {
+    startingXI: ClubPlayerProfile[];
+    substitutes: ClubPlayerProfile[];
+  };
+  persibFormation?: string;
+  opponentFormation?: string;
+  lineupVerified?: boolean;
+  lineupStatusLabel?: string;
+}
+
+function mapFotMobPositionLabel(posId?: number, usualPosId?: number | null): string {
+  if (posId === 11 || usualPosId === 0) return 'GK';
+  if (posId && posId >= 31 && posId <= 39) return 'DF';
+  if (posId && posId >= 51 && posId <= 89) {
+    if (posId >= 84 || usualPosId === 3) return 'FW';
+    return 'MF';
+  }
+  if (posId && posId >= 90) return 'FW';
+  if (usualPosId === 1) return 'DF';
+  if (usualPosId === 2) return 'MF';
+  if (usualPosId === 3) return 'FW';
+  return 'MF';
+}
+
+function mapFotMobTeamLineup(
+  rawTeam: FotMobLineupTeamRaw | undefined,
+  isPersib: boolean
+): { startingXI: ClubPlayerProfile[]; substitutes: ClubPlayerProfile[] } | undefined {
+  const startersRaw = Array.isArray(rawTeam?.starters) ? rawTeam.starters : [];
+  if (startersRaw.length < 11) return undefined;
+
+  const subsRaw = Array.isArray(rawTeam?.subs) ? rawTeam.subs : [];
+
+  const toClubProfile = (
+    p: FotMobLineupPlayerRaw,
+    isStarting: boolean,
+    idx: number
+  ): ClubPlayerProfile => {
+    const rawName = (p.name || `Pemain #${p.shirtNumber || idx + 1}`).trim();
+    const num = Number(p.shirtNumber) || idx + 1;
+    const pos = mapFotMobPositionLabel(p.positionId, p.usualPlayingPositionId);
+
+    const matchedPersib = isPersib
+      ? OFFICIAL_SQUAD_2026_2027.find((sq) => {
+          const sqLast = sq.name.split(/\s+/).slice(-1)[0].toLowerCase();
+          return (
+            sq.number === num ||
+            sq.name.toLowerCase() === rawName.toLowerCase() ||
+            (sqLast.length >= 4 && rawName.toLowerCase().includes(sqLast))
+          );
+        })
+      : undefined;
+
+    const vy = typeof p.verticalLayout?.y === 'number' ? p.verticalLayout.y : isStarting ? 0.5 : undefined;
+    const vx = typeof p.verticalLayout?.x === 'number' ? p.verticalLayout.x : isStarting ? 0.5 : undefined;
+
+    // // REFACTOR: Konversi koordinat verticalLayout resmi FotMob ke rentang kanvas 2D Formasi (bawah untuk PERSIB, atas untuk lawan)
+    const pitchX =
+      typeof vy === 'number'
+        ? isPersib
+          ? Math.max(7, Math.min(45, Math.round(7 + ((vy - 0.1) / 0.82) * 38)))
+          : Math.max(35, Math.min(90, Math.round(90 - ((vy - 0.1) / 0.82) * 53)))
+        : undefined;
+    const pitchY =
+      typeof vx === 'number'
+        ? isPersib
+          ? Math.max(12, Math.min(88, Math.round(12 + vx * 76)))
+          : Math.max(12, Math.min(88, Math.round(12 + (1 - vx) * 76)))
+        : undefined;
+
+    const fotmobImg = p.id
+      ? `https://images.fotmob.com/image_resources/playerimages/${p.id}.png`
+      : undefined;
+    const liveRating =
+      typeof p.performance?.rating === 'number' && p.performance.rating > 0
+        ? Number(p.performance.rating.toFixed(1))
+        : undefined;
+
+    return {
+      id: matchedPersib?.id || `fm-${p.id || num}-${idx}`,
+      name: matchedPersib?.name || rawName,
+      number: num,
+      position: matchedPersib?.position || pos,
+      nationality: p.countryName || matchedPersib?.nationality || '-',
+      marketValue:
+        matchedPersib?.marketValue ||
+        (typeof p.marketValue === 'number' && p.marketValue > 0
+          ? `€${Math.round(p.marketValue / 1000)}K`
+          : 'Resmi Matchday'),
+      avatarUrl: matchedPersib?.avatarUrl || fotmobImg,
+      isStarting,
+      fitnessPercentage: 100,
+      rating: liveRating,
+      keyStat: isStarting ? `Starting XI (${rawTeam?.formation || 'Resmi'})` : 'Cadangan Resmi',
+      tacticalRole: isStarting ? `${matchedPersib?.position || pos} Starter` : 'Bangku Cadangan',
+      pitchX,
+      pitchY,
+    };
+  };
+
+  return {
+    startingXI: startersRaw.slice(0, 11).map((p, idx) => toClubProfile(p, true, idx)),
+    substitutes: subsRaw.map((p, idx) => toClubProfile(p, false, idx)),
+  };
 }
 
 // // REFACTOR: Ekstrak menit laga nyata (non-stopwatch lokal), skor, kartu, gol, dan statistik langsung dari FotMob SSR __NEXT_DATA__
@@ -792,6 +951,29 @@ function parseFotMobNextData(
     };
     detailedEvents.sort((a, b) => parseMinSort(a.minute) - parseMinSort(b.minute));
 
+    // // REFACTOR: Ekstrak line-up resmi Starting XI, formasi (4-2-3-1 / 4-3-3), koordinat 2D nyata, cadangan & rating langsung dari FotMob content.lineup
+    const luObj = pageProps?.content?.lineup;
+    const rawHomeLu = luObj?.homeTeam;
+    const rawAwayLu = luObj?.awayTeam;
+    const mappedHomeLu = isSwapped ? rawAwayLu : rawHomeLu;
+    const mappedAwayLu = isSwapped ? rawHomeLu : rawAwayLu;
+    const isPersibHomeFixture = heroMatch.homeTeam.toLowerCase().includes('persib');
+    const persibRawLu = isPersibHomeFixture ? mappedHomeLu : mappedAwayLu;
+    const oppRawLu = isPersibHomeFixture ? mappedAwayLu : mappedHomeLu;
+
+    const extractedPersibLineup = mapFotMobTeamLineup(persibRawLu, true);
+    const extractedOppSquad = mapFotMobTeamLineup(oppRawLu, false);
+    const isPredictedLineup = /predict|expect/i.test(luObj?.lineupType || '');
+    const lineupVerified = Boolean(
+      extractedPersibLineup && extractedOppSquad && (!isPredictedLineup || status !== 'SCHEDULED')
+    );
+    const lineupStatusLabel =
+      extractedPersibLineup && extractedOppSquad
+        ? lineupVerified
+          ? 'Line-up Resmi Live (FotMob / AFC / PT LIB)'
+          : 'Prediksi Line-up (FotMob Match Center)'
+        : undefined;
+
     return {
       matched: true,
       status,
@@ -802,10 +984,33 @@ function parseFotMobNextData(
       detailedEvents: detailedEvents.length > 0 ? detailedEvents : undefined,
       events: timelineEvents.length > 0 ? timelineEvents : undefined,
       scorers: scorers.length > 0 ? scorers : undefined,
+      persibLineup: extractedPersibLineup,
+      opponentSquad: extractedOppSquad,
+      persibFormation: persibRawLu?.formation?.trim() || undefined,
+      opponentFormation: oppRawLu?.formation?.trim() || undefined,
+      lineupVerified,
+      lineupStatusLabel,
     };
   } catch {
     return null;
   }
+}
+
+function prioritizeMatchPageUrls(links: string[], heroMatch: MatchFixture): string[] {
+  const isPersibHome = heroMatch.homeTeam.toLowerCase().includes('persib');
+  const oppRaw = (isPersibHome ? heroMatch.awayTeam : heroMatch.homeTeam)
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim();
+  const oppTokens = extractSafeOpponentKeywords(oppRaw);
+  const scoreUrl = (u: string): number => {
+    const low = u.toLowerCase();
+    let pts = /fotmob\.com/i.test(low) ? 10 : 0;
+    if (low.includes('persib')) pts += 10;
+    if (oppTokens.some((tok) => low.includes(tok))) pts += 30;
+    if (oppRaw.toLowerCase().includes('johor') && low.includes('jdt')) pts += 30;
+    return pts;
+  };
+  return Array.from(new Set(links)).sort((a, b) => scoreUrl(b) - scoreUrl(a));
 }
 
 async function fetchOfficialMatchPageLiveData(
@@ -813,14 +1018,15 @@ async function fetchOfficialMatchPageLiveData(
   heroMatch: MatchFixture,
   diffMinutes: number
 ): Promise<OfficialMatchPageLiveInfo | null> {
-  // // REFACTOR: Prioritaskan FotMob (menyediakan menit laga real-time, skor, event gol/kartu, & statistik live) lalu halaman match center ASEAN/AFC/I-League
-  const fotmobLinks = candidateLinksInput.filter((link) =>
+  // // REFACTOR: Urutkan URL FotMob/Match Center yang slug-nya cocok dengan lawan aktif (misal persib-bandung-vs-johor-darul-tazim) agar tidak terhalang laga lama
+  const prioritized = prioritizeMatchPageUrls(candidateLinksInput, heroMatch);
+  const fotmobLinks = prioritized.filter((link) =>
     /fotmob\.com\/(?:[a-z]{2}\/)?matches\//i.test(link)
   );
-  const officialCenterLinks = candidateLinksInput.filter((link) =>
+  const officialCenterLinks = prioritized.filter((link) =>
     /aseanutdfc\.com\/.*\/match\/.*\/details|the-afc\.com\/.*match|ileague\.id\/.*match/i.test(link)
   );
-  const candidateLinks = Array.from(new Set([...fotmobLinks, ...officialCenterLinks])).slice(0, 3);
+  const candidateLinks = Array.from(new Set([...fotmobLinks, ...officialCenterLinks])).slice(0, 4);
 
   for (const url of candidateLinks) {
     try {
@@ -957,8 +1163,9 @@ export async function fetchSerpApiLiveSports(
     ? Math.floor((nowDate.getTime() - parsedKickoff.getTime()) / 60000)
     : 0;
   const isToday = isFixtureTodayWib(heroMatch.date, nowDate);
+  // // REFACTOR: Perluas jendela matchday hingga -90 menit sebelum kick-off agar Starting XI & Formasi resmi FotMob langsung masuk ~60 menit sebelum laga
   const isActiveMatchWindow =
-    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -15 && diffMinutes <= 220);
+    heroMatch.status === 'LIVE' || (isToday && diffMinutes >= -90 && diffMinutes <= 220);
   // // REFACTOR: Izinkan pemulihan 1x untuk laga 1-7 hari terakhir yang belum terhidrasi lengkap agar cold-start pasca laga otomatis sinkron
   const needsRecentPostMatchHydration =
     diffMinutes > 220 && diffMinutes <= 10080 && fixtureNeedsHydration(heroMatch);
@@ -979,7 +1186,7 @@ export async function fetchSerpApiLiveSports(
     const withinCooldown = forceRefresh && nowMs - lastForcedSerpApiMs < SERPAPI_FORCED_COOLDOWN_MS;
     const withinNormalTtl = !forceRefresh && nowMs - cachedSerpApiSnapshot.timestamp < ttl;
     if (withinNormalTtl || withinCooldown) {
-      // // REFACTOR: Selama jendela live, refresh langsung URL FotMob/ASEAN yang sudah ditemukan tiap 15s (0 kuota SerpApi tambahan!) agar menit laga, skor, & statistik real-time presisi
+      // // REFACTOR: Selama jendela matchday (-90m s/d FT), refresh langsung URL FotMob yang ditemukan (0 kuota SerpApi!) untuk mengambil menit live, line-up resmi, formasi, & statistik
       if (isActiveMatchWindow && cachedUrlsForHero && cachedUrlsForHero.length > 0 && cachedSerpApiSnapshot.status !== 'FINISHED') {
         const directPageRefresh = await fetchOfficialMatchPageLiveData(
           cachedUrlsForHero,
@@ -998,6 +1205,15 @@ export async function fetchSerpApiLiveSports(
             detailedEvents: directPageRefresh.detailedEvents || cachedSerpApiSnapshot.detailedEvents,
             events: directPageRefresh.events || cachedSerpApiSnapshot.events,
             scorers: directPageRefresh.scorers || cachedSerpApiSnapshot.scorers,
+            persibLineup: directPageRefresh.persibLineup || cachedSerpApiSnapshot.persibLineup,
+            opponentSquad: directPageRefresh.opponentSquad || cachedSerpApiSnapshot.opponentSquad,
+            persibFormation: directPageRefresh.persibFormation || cachedSerpApiSnapshot.persibFormation,
+            opponentFormation: directPageRefresh.opponentFormation || cachedSerpApiSnapshot.opponentFormation,
+            lineupVerified:
+              typeof directPageRefresh.lineupVerified === 'boolean'
+                ? directPageRefresh.lineupVerified
+                : cachedSerpApiSnapshot.lineupVerified,
+            lineupStatusLabel: directPageRefresh.lineupStatusLabel || cachedSerpApiSnapshot.lineupStatusLabel,
           };
         }
       }
@@ -1149,15 +1365,24 @@ export async function fetchSerpApiLiveSports(
     let extractedDetailedEvents: MatchEventItem[] | undefined;
     let extractedEvents: MatchFixture['events'];
     let extractedScorers: string[] | undefined;
+    let extractedPersibLineup: SerpApiLiveSnapshot['persibLineup'];
+    let extractedOppSquad: SerpApiLiveSnapshot['opponentSquad'];
+    let extractedPersibFormation: string | undefined;
+    let extractedOppFormation: string | undefined;
+    let extractedLineupVerified: boolean | undefined;
+    let extractedLineupStatusLabel: string | undefined;
 
-    // // REFACTOR: Selalu coba ekstrak data kaya (menit laga nyata, statistik live, gol & kartu) dari FotMob/Official Match Page; bila belum ada link FotMob pada query awal Liga 1/ACL2, lakukan 1x fallback query fotmob
-    let candidateMatchUrls = organicList
-      .map((r) => r.link || '')
-      .filter((link) =>
-        /fotmob\.com\/(?:[a-z]{2}\/)?matches\/|aseanutdfc\.com\/.*\/match\/.*\/details|the-afc\.com\/.*match|ileague\.id\/.*match/i.test(
-          link
-        )
-      );
+    // // REFACTOR: Selalu coba ekstrak data kaya (menit laga nyata, statistik live, line-up 2D resmi, gol & kartu) dan prioritaskan URL lawan aktif
+    let candidateMatchUrls = prioritizeMatchPageUrls(
+      organicList
+        .map((r) => r.link || '')
+        .filter((link) =>
+          /fotmob\.com\/(?:[a-z]{2}\/)?matches\/|aseanutdfc\.com\/.*\/match\/.*\/details|the-afc\.com\/.*match|ileague\.id\/.*match/i.test(
+            link
+          )
+        ),
+      heroMatch
+    );
 
     const hasFotMobLink = candidateMatchUrls.some((u) => /fotmob\.com/i.test(u));
     if (!hasFotMobLink && heroMatch.tournamentKey !== 'shopee_cup' && !cachedMatchPageUrls.has(heroMatch.id)) {
@@ -1199,6 +1424,12 @@ export async function fetchSerpApiLiveSports(
       extractedDetailedEvents = officialLive.detailedEvents;
       extractedEvents = officialLive.events;
       extractedScorers = officialLive.scorers;
+      extractedPersibLineup = officialLive.persibLineup;
+      extractedOppSquad = officialLive.opponentSquad;
+      extractedPersibFormation = officialLive.persibFormation;
+      extractedOppFormation = officialLive.opponentFormation;
+      extractedLineupVerified = officialLive.lineupVerified;
+      extractedLineupStatusLabel = officialLive.lineupStatusLabel;
     }
 
     if (matchedSpotlight) {
@@ -1260,6 +1491,12 @@ export async function fetchSerpApiLiveSports(
       detailedEvents: extractedDetailedEvents,
       events: extractedEvents,
       scorers: extractedScorers,
+      persibLineup: extractedPersibLineup,
+      opponentSquad: extractedOppSquad,
+      persibFormation: extractedPersibFormation,
+      opponentFormation: extractedOppFormation,
+      lineupVerified: extractedLineupVerified,
+      lineupStatusLabel: extractedLineupStatusLabel,
     };
 
     cachedSerpApiSnapshot = snapshot;
@@ -3273,6 +3510,16 @@ export function verifyAndHealAllFixtures(
       if (persisted.statsSummary && !isFakePlaceholderStats(persisted.statsSummary)) {
         fixture.statsSummary = persisted.statsSummary;
       }
+      if (persisted.lineupVerified && persisted.opponentSquad?.startingXI?.length) {
+        fixture.opponentSquad = persisted.opponentSquad;
+      }
+      if (persisted.persibLineup?.startingXI?.length) {
+        fixture.persibLineup = persisted.persibLineup;
+      }
+      if (persisted.persibFormation) fixture.persibFormation = persisted.persibFormation;
+      if (persisted.opponentFormation) fixture.opponentFormation = persisted.opponentFormation;
+      if (persisted.lineupVerified) fixture.lineupVerified = persisted.lineupVerified;
+      if (persisted.lineupStatusLabel) fixture.lineupStatusLabel = persisted.lineupStatusLabel;
       if (persisted.youtubeHighlightId && !fixture.youtubeHighlightId) {
         fixture.youtubeHighlightId = persisted.youtubeHighlightId;
       }
@@ -4356,6 +4603,25 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
       if (serpApiSnapshot.events && serpApiSnapshot.events.length > 0) {
         targetHero.events = serpApiSnapshot.events;
       }
+      // // REFACTOR: Sinkronkan line-up Starting XI resmi, koordinat 2D, formasi & cadangan dari FotMob Match Center
+      if (serpApiSnapshot.persibLineup?.startingXI?.length) {
+        targetHero.persibLineup = serpApiSnapshot.persibLineup;
+      }
+      if (serpApiSnapshot.lineupVerified && serpApiSnapshot.opponentSquad?.startingXI?.length) {
+        targetHero.opponentSquad = serpApiSnapshot.opponentSquad;
+      }
+      if (serpApiSnapshot.persibFormation) {
+        targetHero.persibFormation = serpApiSnapshot.persibFormation;
+      }
+      if (serpApiSnapshot.opponentFormation) {
+        targetHero.opponentFormation = serpApiSnapshot.opponentFormation;
+      }
+      if (typeof serpApiSnapshot.lineupVerified === 'boolean') {
+        targetHero.lineupVerified = serpApiSnapshot.lineupVerified;
+      }
+      if (serpApiSnapshot.lineupStatusLabel) {
+        targetHero.lineupStatusLabel = serpApiSnapshot.lineupStatusLabel;
+      }
       if (
         targetHero.status === 'FINISHED' &&
         typeof targetHero.homeScore === 'number' &&
@@ -4363,7 +4629,7 @@ async function executeSupplyLiveClubDataPipeline(forceRefresh = false): Promise<
       ) {
         targetHero.aggregateScore = `${targetHero.homeTeam} ${targetHero.homeScore} - ${targetHero.awayScore} ${targetHero.awayTeam} (FT)`;
       }
-      if (targetHero.status === 'LIVE' || targetHero.status === 'FINISHED') {
+      if (targetHero.status === 'LIVE' || targetHero.status === 'FINISHED' || targetHero.lineupVerified) {
         savePersistedFixturePatch(targetHero, 'Google Sports + FotMob Live Engine');
       }
     }

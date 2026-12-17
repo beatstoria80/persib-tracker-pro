@@ -237,8 +237,11 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
     const hasIncomingDetailed = incomingDetailedCount > 0;
     const hasIncomingEvents = Boolean((fix.events && fix.events.length > 0) || hasIncomingDetailed);
 
-    // If static/incoming fixture has complete data, persist it when LIVE or FINISHED
-    if ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) {
+    // If static/incoming fixture has complete data or verified live lineup, persist it cleanly
+    if (
+      ((fix.status === 'LIVE' || fix.status === 'FINISHED') && (hasIncomingScore || hasIncomingEvents)) ||
+      Boolean(fix.lineupVerified && fix.persibLineup?.startingXI?.length)
+    ) {
       const incomingSum = (fix.homeScore ?? 0) + (fix.awayScore ?? 0);
       const savedSum = (saved?.homeScore ?? 0) + (saved?.awayScore ?? 0);
       const cleanVideoUrl = (u?: string): string | undefined =>
@@ -250,11 +253,13 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
           (!cleanSavedStats ||
             JSON.stringify(cleanFixStats) !== JSON.stringify(cleanSavedStats))
       );
+      const incomingHasNewLineup = Boolean(fix.lineupVerified && !saved?.lineupVerified);
       const keepSaved =
         saved &&
         saved.status === 'FINISHED' &&
         !incomingHasNewYt &&
         !incomingHasNewStats &&
+        !incomingHasNewLineup &&
         (fix.status !== 'FINISHED' ||
           (incomingSum === 0 && savedSum > 0 && !hasIncomingDetailed) ||
           savedDetailedCount > incomingDetailedCount);
@@ -272,6 +277,15 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
           events: saved.events && saved.events.length > 0 ? saved.events : fix.events,
           detailedEvents: savedDetailedCount > 0 ? saved.detailedEvents : fix.detailedEvents,
           statsSummary: cleanSavedStats || cleanFixStats,
+          opponentSquad:
+            saved.lineupVerified && saved.opponentSquad?.startingXI?.length
+              ? saved.opponentSquad
+              : fix.opponentSquad,
+          persibLineup: saved.persibLineup?.startingXI?.length ? saved.persibLineup : fix.persibLineup,
+          persibFormation: saved.persibFormation || fix.persibFormation,
+          opponentFormation: saved.opponentFormation || fix.opponentFormation,
+          lineupVerified: saved.lineupVerified ?? fix.lineupVerified,
+          lineupStatusLabel: saved.lineupStatusLabel || fix.lineupStatusLabel,
           youtubeHighlightId: saved.youtubeHighlightId || fix.youtubeHighlightId,
           videoHighlightUrl: cleanVideoUrl(saved.videoHighlightUrl) || cleanVideoUrl(fix.videoHighlightUrl),
         };
@@ -288,6 +302,12 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
         events: fix.events,
         detailedEvents: fix.detailedEvents,
         statsSummary: cleanFixStats,
+        opponentSquad: fix.lineupVerified ? fix.opponentSquad : undefined,
+        persibLineup: fix.persibLineup,
+        persibFormation: fix.persibFormation,
+        opponentFormation: fix.opponentFormation,
+        lineupVerified: fix.lineupVerified,
+        lineupStatusLabel: fix.lineupStatusLabel,
         youtubeHighlightId: fix.youtubeHighlightId,
         videoHighlightUrl: cleanVideoUrl(fix.videoHighlightUrl),
       };
@@ -298,11 +318,10 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
       };
     }
 
-    // If incoming is empty/missing score on a finished/past slot, restore saved snapshot if available
-    if (saved && (saved.status === 'FINISHED' || saved.status === 'LIVE')) {
+    if (saved && (saved.status === 'FINISHED' || saved.status === 'LIVE' || saved.lineupVerified)) {
       return {
         ...fix,
-        status: saved.status,
+        status: saved.status || fix.status,
         homeScore: typeof saved.homeScore === 'number' ? saved.homeScore : fix.homeScore,
         awayScore: typeof saved.awayScore === 'number' ? saved.awayScore : fix.awayScore,
         time: saved.time || fix.time,
@@ -312,6 +331,15 @@ function isLegacyFakeStats(s?: MatchFixture['statsSummary']): boolean {
         events: saved.events || fix.events,
         detailedEvents: saved.detailedEvents || fix.detailedEvents,
         statsSummary: cleanSavedStats || cleanFixStats,
+        opponentSquad:
+          saved.lineupVerified && saved.opponentSquad?.startingXI?.length
+            ? saved.opponentSquad
+            : fix.opponentSquad,
+        persibLineup: saved.persibLineup?.startingXI?.length ? saved.persibLineup : fix.persibLineup,
+        persibFormation: saved.persibFormation || fix.persibFormation,
+        opponentFormation: saved.opponentFormation || fix.opponentFormation,
+        lineupVerified: saved.lineupVerified ?? fix.lineupVerified,
+        lineupStatusLabel: saved.lineupStatusLabel || fix.lineupStatusLabel,
         youtubeHighlightId: saved.youtubeHighlightId || fix.youtubeHighlightId,
         videoHighlightUrl: saved.videoHighlightUrl || fix.videoHighlightUrl,
       };
