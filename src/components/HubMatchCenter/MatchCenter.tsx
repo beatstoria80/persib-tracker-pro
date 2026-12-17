@@ -76,35 +76,56 @@ interface PlayerLiveEventBadge {
   subInMinute?: string;
 }
 
+// // REFACTOR: Helper pencocokan nama pemain tahan diakritik & inisial untuk sinkronisasi pergantian formasi 2D
+function pitchPlayerNameMatches(candidate?: string, target?: string): boolean {
+  if (!candidate || !target) return false;
+  const norm = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const cClean = norm(candidate);
+  const tClean = norm(target);
+  if (!cClean || !tClean) return false;
+  if (cClean === tClean || cClean.includes(tClean) || tClean.includes(cClean)) return true;
+
+  const cTokens = cClean.split(' ').filter(Boolean);
+  const tTokens = tClean.split(' ').filter(Boolean);
+  const cLast = cTokens[cTokens.length - 1] || '';
+  const tLast = tTokens[tTokens.length - 1] || '';
+  const commonLast = new Set(['putra', 'pratama', 'maulana', 'silva', 'junior', 'aziz', 'saputra']);
+
+  if (cLast.length >= 4 && tLast.length >= 4 && cLast === tLast && !commonLast.has(cLast)) {
+    return true;
+  }
+  return false;
+}
+
+function parsePitchEventMinute(minuteStr: string): number {
+  const m = minuteStr.match(/(\d{1,3})(?:\+(\d{1,2}))?/);
+  return m ? parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2], 10) : 0) : 99999;
+}
+
 function getLiveEventBadgeForPlayer(
   playerName: string,
   events: MatchFixture['detailedEvents']
 ): PlayerLiveEventBadge {
   const badge: PlayerLiveEventBadge = { goals: 0, yellowCard: false, redCard: false };
   if (!playerName || !events || events.length === 0) return badge;
-  const clean = playerName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  const lastTok = clean.split(/\s+/).slice(-1)[0] || clean;
-  const nameMatches = (candidate?: string): boolean => {
-    if (!candidate) return false;
-    const cClean = candidate.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    return (
-      cClean === clean ||
-      cClean.includes(clean) ||
-      clean.includes(cClean) ||
-      (lastTok.length >= 4 && cClean.includes(lastTok))
-    );
-  };
 
   for (const ev of events) {
-    if (ev.type === 'goal' && nameMatches(ev.player)) {
+    if (ev.type === 'goal' && pitchPlayerNameMatches(playerName, ev.player)) {
       badge.goals += 1;
-    } else if (ev.type === 'yellow_card' && nameMatches(ev.player)) {
+    } else if (ev.type === 'yellow_card' && pitchPlayerNameMatches(playerName, ev.player)) {
       badge.yellowCard = true;
-    } else if (ev.type === 'red_card' && nameMatches(ev.player)) {
+    } else if (ev.type === 'red_card' && pitchPlayerNameMatches(playerName, ev.player)) {
       badge.redCard = true;
     } else if (ev.type === 'sub') {
-      if (nameMatches(ev.player)) badge.subInMinute = ev.minute;
-      if (nameMatches(ev.subOut)) badge.subOutMinute = ev.minute;
+      if (pitchPlayerNameMatches(playerName, ev.player)) badge.subInMinute = ev.minute;
+      if (pitchPlayerNameMatches(playerName, ev.subOut)) badge.subOutMinute = ev.minute;
     }
   }
   return badge;
@@ -348,10 +369,18 @@ function TacticalPlayerNode({
           />
         )}
 
-        {/* Subbed-off arrow badge */}
+        {/* Subbed-off or Subbed-in arrow badge */}
         {liveBadge?.subOutMinute && (
           <span className="absolute -bottom-1 -left-1.5 px-1 rounded-full bg-rose-600/95 text-white font-mono text-[7px] font-black shadow-sm z-20">
             🔻{liveBadge.subOutMinute}
+          </span>
+        )}
+        {!liveBadge?.subOutMinute && liveBadge?.subInMinute && (
+          <span
+            title={`Masuk menggantikan pemain pada menit ${liveBadge.subInMinute}`}
+            className="absolute -bottom-1 -left-1.5 px-1 rounded-full bg-emerald-500 text-slate-950 font-mono text-[7px] font-black shadow-sm z-20 border border-white/80"
+          >
+            🔼{liveBadge.subInMinute}
           </span>
         )}
 
@@ -371,10 +400,16 @@ function TacticalPlayerNode({
         )}
 
         {/* Round Player Avatar Node - Clean Photo WITHOUT any text covering the face */}
-        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full ring-2 ring-white/95 dark:ring-cyan-400/80 shadow-xl overflow-hidden bg-slate-900 group-hover:scale-110 group-hover:ring-cyan-300 transition-all flex items-center justify-center p-0.5">
+        <div
+          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full ring-2 shadow-xl overflow-hidden bg-slate-900 group-hover:scale-110 group-hover:ring-cyan-300 transition-all flex items-center justify-center p-0.5 ${
+            !liveBadge?.subOutMinute && liveBadge?.subInMinute
+              ? 'ring-emerald-400'
+              : 'ring-white/95 dark:ring-cyan-400/80'
+          }`}
+        >
           {!hasError ? (
             <img
-              src={getPlayerAvatar(pos.name)}
+              src={fullPlayer?.avatarUrl || getPlayerAvatar(fullPlayer?.name || pos.name)}
               alt={pos.name}
               className="w-full h-full object-contain select-none scale-[0.88] origin-bottom"
               onError={() => setHasError(true)}
@@ -433,6 +468,7 @@ function LiveDualFormationPitch({
   ballPos?: { x: number; y: number };
   isPro: boolean;
 }) {
+  const [pitchViewMode, setPitchViewMode] = useState<'live' | 'starting'>('live');
   const isVerified = Boolean(currentFixture.lineupVerified);
   const statusLabel =
     currentFixture.lineupStatusLabel ||
@@ -445,10 +481,181 @@ function LiveDualFormationPitch({
   const findPersibPlayer = (name: string, num: number): Player | undefined =>
     players.find(
       (p) =>
-        p.number === num ||
-        p.name.toLowerCase().includes(name.toLowerCase()) ||
-        name.toLowerCase().includes(p.name.toLowerCase())
+        (num > 0 && p.number === num) ||
+        pitchPlayerNameMatches(p.name, name)
     );
+
+  // // REFACTOR: Sinkronisasi real-time pergantian pemain langsung ke node Formasi 2D kedua klub (Live XI <-> Starting XI)
+  const persibSide: 'home' | 'away' = currentFixture.homeTeam.toUpperCase().includes('PERSIB')
+    ? 'home'
+    : 'away';
+  const oppSide: 'home' | 'away' = persibSide === 'home' ? 'away' : 'home';
+
+  const allSubEvents = useMemo(
+    () =>
+      (currentFixture.detailedEvents || [])
+        .filter((e) => e.type === 'sub')
+        .slice()
+        .sort((a, b) => parsePitchEventMinute(a.minute) - parsePitchEventMinute(b.minute)),
+    [currentFixture.detailedEvents]
+  );
+
+  const {
+    renderedPersibPositions,
+    renderedOpponentXI,
+    renderedPersibBench,
+    renderedOpponentBench,
+    subbedOutPersibRows,
+    subbedOutOppRows,
+  } = useMemo(() => {
+    const basePersibPos = persibPositions.map((p) => ({ ...p }));
+    const baseOppXI = opponentSquadData.startingXI.map((o) => ({ ...o }));
+    const basePersibBench = [...persibBench];
+    const baseOppBench = [...opponentBench];
+
+    if (pitchViewMode !== 'live' || allSubEvents.length === 0) {
+      return {
+        renderedPersibPositions: basePersibPos,
+        renderedOpponentXI: baseOppXI,
+        renderedPersibBench: basePersibBench,
+        renderedOpponentBench: baseOppBench,
+        subbedOutPersibRows: [] as Array<{ player: Player; minute: string; replacedBy: string }>,
+        subbedOutOppRows: [] as Array<{ player: ClubPlayerProfile; minute: string; replacedBy: string }>,
+      };
+    }
+
+    const subbedOutPersib: Array<{ player: Player; minute: string; replacedBy: string }> = [];
+    const subbedOutOpp: Array<{ player: ClubPlayerProfile; minute: string; replacedBy: string }> = [];
+    let activePersibBench = [...basePersibBench];
+    let activeOppBench = [...baseOppBench];
+
+    for (const ev of allSubEvents) {
+      if (ev.team === persibSide) {
+        const outIdx = basePersibPos.findIndex(
+          (slot) =>
+            (ev.subOut && pitchPlayerNameMatches(slot.name, ev.subOut)) ||
+            (!ev.subOut && false)
+        );
+        if (outIdx >= 0) {
+          const outSlot = basePersibPos[outIdx];
+          const outgoingFull =
+            players.find(
+              (p) =>
+                (outSlot.number > 0 && p.number === outSlot.number) ||
+                pitchPlayerNameMatches(p.name, outSlot.name)
+            ) ||
+            convertOpponentPlayerToPlayer(
+              {
+                id: outSlot.id,
+                name: outSlot.name,
+                number: outSlot.number,
+                position: 'MF',
+                nationality: 'Indonesia',
+                marketValue: '-',
+                fitnessPercentage: 90,
+                keyStat: 'Pemain Laga',
+                avatarUrl: getPlayerAvatar(outSlot.name),
+                isStarting: true,
+              },
+              'PERSIB Bandung'
+            );
+
+          const benchMatch =
+            activePersibBench.find((b) => pitchPlayerNameMatches(b.name, ev.player)) ||
+            players.find((p) => pitchPlayerNameMatches(p.name, ev.player));
+          const lineupSubMatch = currentFixture.persibLineup?.substitutes?.find((lp) =>
+            pitchPlayerNameMatches(lp.name, ev.player)
+          );
+
+          const inNumber = benchMatch?.number ?? lineupSubMatch?.number ?? outSlot.number;
+          const inFullName = benchMatch?.name || lineupSubMatch?.name || ev.player;
+          const inShortName = inFullName.split(' ').slice(0, 2).join(' ');
+
+          subbedOutPersib.push({
+            player: outgoingFull,
+            minute: ev.minute,
+            replacedBy: inShortName,
+          });
+
+          basePersibPos[outIdx] = {
+            ...outSlot,
+            id: `subin-${outSlot.id}-${inNumber || ev.minute}`,
+            name: inShortName,
+            number: inNumber,
+          };
+
+          activePersibBench = activePersibBench.filter(
+            (b) => !pitchPlayerNameMatches(b.name, ev.player)
+          );
+        }
+      } else if (ev.team === oppSide) {
+        const outIdx = baseOppXI.findIndex(
+          (slot) => ev.subOut && pitchPlayerNameMatches(slot.name, ev.subOut)
+        );
+        if (outIdx >= 0) {
+          const outOpp = baseOppXI[outIdx];
+          const benchOpp =
+            activeOppBench.find((b) => pitchPlayerNameMatches(b.name, ev.player)) ||
+            opponentBench.find((b) => pitchPlayerNameMatches(b.name, ev.player));
+
+          const inProfile: ClubPlayerProfile = benchOpp
+            ? {
+                ...benchOpp,
+                pitchX: outOpp.pitchX,
+                pitchY: outOpp.pitchY,
+                isStarting: true,
+              }
+            : {
+                id: `subin-opp-${outOpp.id}-${ev.minute}`,
+                name: ev.player,
+                number: outOpp.number,
+                position: outOpp.position,
+                nationality: outOpp.nationality || 'International',
+                marketValue: '-',
+                fitnessPercentage: 90,
+                keyStat: 'Pemain Pengganti',
+                avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                  ev.player
+                )}&background=dc2626&color=ffffff&bold=true`,
+                pitchX: outOpp.pitchX,
+                pitchY: outOpp.pitchY,
+                isStarting: true,
+              };
+
+          subbedOutOpp.push({
+            player: outOpp,
+            minute: ev.minute,
+            replacedBy: inProfile.name.split(' ').slice(0, 2).join(' '),
+          });
+
+          baseOppXI[outIdx] = inProfile;
+          activeOppBench = activeOppBench.filter(
+            (b) => !pitchPlayerNameMatches(b.name, ev.player)
+          );
+        }
+      }
+    }
+
+    return {
+      renderedPersibPositions: basePersibPos,
+      renderedOpponentXI: baseOppXI,
+      renderedPersibBench: activePersibBench,
+      renderedOpponentBench: activeOppBench,
+      subbedOutPersibRows: subbedOutPersib,
+      subbedOutOppRows: subbedOutOpp,
+    };
+  }, [
+    pitchViewMode,
+    allSubEvents,
+    persibPositions,
+    opponentSquadData.startingXI,
+    persibBench,
+    opponentBench,
+    persibSide,
+    oppSide,
+    players,
+    currentFixture.persibLineup?.substitutes,
+  ]);
 
   return (
     <div className="space-y-2.5">
@@ -476,6 +683,49 @@ function LiveDualFormationPitch({
           </span>
         </div>
       </div>
+
+      {/* Live On-Pitch vs Starting XI Switcher whenever match has substitutions */}
+      {allSubEvents.length > 0 && (
+        <div
+          className={`px-2.5 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[9.5px] ${
+            isPro
+              ? 'bg-emerald-950/25 border-emerald-500/30 text-emerald-200'
+              : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <span className="font-mono font-bold">
+            🔄 {allSubEvents.length} Pergantian Pemain Tersinkron di Formasi 2D
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPitchViewMode('live')}
+              className={`px-2 py-0.5 rounded-full font-mono font-black transition-all ${
+                pitchViewMode === 'live'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : isPro
+                  ? 'bg-slate-800 text-slate-300'
+                  : 'bg-white text-slate-600 border border-slate-200'
+              }`}
+            >
+              Lapangan Live
+            </button>
+            <button
+              type="button"
+              onClick={() => setPitchViewMode('starting')}
+              className={`px-2 py-0.5 rounded-full font-mono font-black transition-all ${
+                pitchViewMode === 'starting'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : isPro
+                  ? 'bg-slate-800 text-slate-300'
+                  : 'bg-white text-slate-600 border border-slate-200'
+              }`}
+            >
+              Starting XI Awal
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2D Green Football Pitch Canvas */}
       <div className="relative w-full h-[520px] rounded-2xl bg-gradient-to-b from-emerald-950 via-emerald-800 to-emerald-950 border-2 border-emerald-500/50 overflow-hidden shadow-inner select-none">
@@ -527,9 +777,9 @@ function LiveDualFormationPitch({
           </span>
         </div>
 
-        {/* Opponent Starting XI Nodes */}
+        {/* Opponent Starting XI Nodes (Otomatis diperbarui pergantian pemain saat Live XI aktif) */}
         {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') &&
-          opponentSquadData.startingXI.map((opp) => {
+          renderedOpponentXI.map((opp) => {
             const oppAsPlayer = convertOpponentPlayerToPlayer(opp, opponentTeamName);
             const rawX = opp.pitchX !== undefined ? opp.pitchX : 75;
             const posY = opp.pitchY !== undefined ? opp.pitchY : 50;
@@ -541,6 +791,7 @@ function LiveDualFormationPitch({
             const oppHasScored = playerMatchesScorer(opp.name, matchScorers);
             const oppBadge = getLiveEventBadgeForPlayer(opp.name, currentFixture.detailedEvents);
             const oppGoals = oppBadge.goals > 0 ? oppBadge.goals : oppHasScored ? 1 : 0;
+            const isSubbedInNow = Boolean(oppBadge.subInMinute && !oppBadge.subOutMinute);
 
             return (
               <div
@@ -567,12 +818,21 @@ function LiveDualFormationPitch({
                       🔻{oppBadge.subOutMinute}
                     </span>
                   )}
+                  {isSubbedInNow && (
+                    <span className="absolute -bottom-1 -left-1.5 px-1 rounded-full bg-emerald-500 text-slate-950 font-mono text-[7px] font-black shadow-sm z-20 border border-white/80">
+                      🔼{oppBadge.subInMinute}
+                    </span>
+                  )}
                   {isVerified && typeof opp.rating === 'number' && opp.rating > 0 && (
                     <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-1 rounded text-[7.5px] font-mono font-black bg-amber-400 text-slate-950 shadow-sm z-20">
                       {opp.rating.toFixed(1)}
                     </span>
                   )}
-                  <div className="w-8 h-8 rounded-full border-2 border-red-500 overflow-hidden shadow-lg bg-slate-900 group-hover:scale-110 transition-transform">
+                  <div
+                    className={`w-8 h-8 rounded-full border-2 overflow-hidden shadow-lg bg-slate-900 group-hover:scale-110 transition-transform ${
+                      isSubbedInNow ? 'border-emerald-400' : 'border-red-500'
+                    }`}
+                  >
                     <img
                       src={opp.avatarUrl}
                       alt={opp.name}
@@ -596,15 +856,23 @@ function LiveDualFormationPitch({
             );
           })}
 
-        {/* PERSIB Starting XI Nodes */}
+        {/* PERSIB Starting XI Nodes (Otomatis diperbarui pergantian pemain saat Live XI aktif) */}
         {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
-          persibPositions.map((pos) => {
+          renderedPersibPositions.map((pos) => {
             const fullPlayer = findPersibPlayer(pos.name, pos.number);
             const hasScored = playerMatchesScorer(pos.name, matchScorers);
             const liveBadge = getLiveEventBadgeForPlayer(pos.name, currentFixture.detailedEvents);
-            const matchedPersibProfile = currentFixture.persibLineup?.startingXI?.find(
-              (lp) => lp.number === pos.number || lp.name.toLowerCase() === pos.name.toLowerCase()
-            );
+            const matchedPersibProfile =
+              currentFixture.persibLineup?.startingXI?.find(
+                (lp) =>
+                  (pos.number > 0 && lp.number === pos.number) ||
+                  pitchPlayerNameMatches(lp.name, pos.name)
+              ) ||
+              currentFixture.persibLineup?.substitutes?.find(
+                (lp) =>
+                  (pos.number > 0 && lp.number === pos.number) ||
+                  pitchPlayerNameMatches(lp.name, pos.name)
+              );
 
             return (
               <TacticalPlayerNode
@@ -622,87 +890,124 @@ function LiveDualFormationPitch({
       </div>
 
       {/* Live Bench / Substitutes Strip matching Sofascore/FotMob Match Lineup UX */}
-      {(persibBench.length > 0 || opponentBench.length > 0) && (
+      {(renderedPersibBench.length > 0 ||
+        renderedOpponentBench.length > 0 ||
+        subbedOutPersibRows.length > 0 ||
+        subbedOutOppRows.length > 0) && (
         <div
           className={`p-3 rounded-2xl border space-y-2 ${
             isPro ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between text-[10px] font-mono font-black uppercase text-slate-400">
-            <span>🔁 Bangku Cadangan Resmi</span>
+            <span>🔁 Bangku Cadangan & Pergantian</span>
             <span>{isVerified ? 'Matchday Bench' : 'Rotasi Siap Turun'}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px]">
-            {(taktikClashMode === 'dual' || taktikClashMode === 'persib') && persibBench.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[9.5px] font-black text-blue-600 dark:text-cyan-400">
-                  PERSIB Bandung ({persibBench.length})
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {persibBench.slice(0, 9).map((sub) => {
-                    const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
-                    return (
+            {(taktikClashMode === 'dual' || taktikClashMode === 'persib') &&
+              (renderedPersibBench.length > 0 || subbedOutPersibRows.length > 0) && (
+                <div className="space-y-1">
+                  <div className="text-[9.5px] font-black text-blue-600 dark:text-cyan-400">
+                    PERSIB Bandung ({renderedPersibBench.length + subbedOutPersibRows.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {subbedOutPersibRows.map((outRow, idx) => (
                       <button
-                        key={sub.id}
+                        key={`out-p-${outRow.player.id}-${idx}`}
                         type="button"
-                        onClick={() => onSelectPlayer(sub)}
-                        className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
-                          evB.subInMinute
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                            : isPro
-                            ? 'bg-slate-900 border-slate-800 text-slate-200'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
+                        onClick={() => onSelectPlayer(outRow.player)}
+                        className="px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 bg-rose-500/10 border-rose-500/35 text-rose-700 dark:text-rose-300"
                       >
-                        <span className="font-mono text-[9px] text-blue-500">#{sub.number}</span>
-                        <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
-                        {evB.subInMinute && (
-                          <span className="text-[8.5px] font-mono font-black text-emerald-500">
-                            🔼{evB.subInMinute}
-                          </span>
-                        )}
+                        <span className="font-mono text-[9px]">#{outRow.player.number}</span>
+                        <span>{outRow.player.name.split(' ').slice(0, 2).join(' ')}</span>
+                        <span className="text-[8.5px] font-mono font-black">🔻{outRow.minute}</span>
                       </button>
-                    );
-                  })}
+                    ))}
+                    {renderedPersibBench.slice(0, 9).map((sub) => {
+                      const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => onSelectPlayer(sub)}
+                          className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
+                            evB.subInMinute
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                              : isPro
+                              ? 'bg-slate-900 border-slate-800 text-slate-200'
+                              : 'bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <span className="font-mono text-[9px] text-blue-500">#{sub.number}</span>
+                          <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
+                          {evB.subInMinute && (
+                            <span className="text-[8.5px] font-mono font-black text-emerald-500">
+                              🔼{evB.subInMinute}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') && opponentBench.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[9.5px] font-black text-red-500">
-                  {opponentTeamName} ({opponentBench.length})
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {opponentBench.slice(0, 9).map((sub) => {
-                    const subPlayer = convertOpponentPlayerToPlayer(sub, opponentTeamName);
-                    const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => onSelectPlayer(subPlayer)}
-                        className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
-                          evB.subInMinute
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                            : isPro
-                            ? 'bg-slate-900 border-slate-800 text-slate-200'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <span className="font-mono text-[9px] text-red-500">#{sub.number}</span>
-                        <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
-                        {evB.subInMinute && (
-                          <span className="text-[8.5px] font-mono font-black text-emerald-500">
-                            🔼{evB.subInMinute}
+            {(taktikClashMode === 'dual' || taktikClashMode === 'opponent') &&
+              (renderedOpponentBench.length > 0 || subbedOutOppRows.length > 0) && (
+                <div className="space-y-1">
+                  <div className="text-[9.5px] font-black text-red-500">
+                    {opponentTeamName} ({renderedOpponentBench.length + subbedOutOppRows.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {subbedOutOppRows.map((outRow, idx) => {
+                      const subPlayer = convertOpponentPlayerToPlayer(
+                        outRow.player,
+                        opponentTeamName
+                      );
+                      return (
+                        <button
+                          key={`out-opp-${outRow.player.id}-${idx}`}
+                          type="button"
+                          onClick={() => onSelectPlayer(subPlayer)}
+                          className="px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 bg-rose-500/10 border-rose-500/35 text-rose-700 dark:text-rose-300"
+                        >
+                          <span className="font-mono text-[9px]">#{outRow.player.number}</span>
+                          <span>{outRow.player.name.split(' ').slice(0, 2).join(' ')}</span>
+                          <span className="text-[8.5px] font-mono font-black">
+                            🔻{outRow.minute}
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    })}
+                    {renderedOpponentBench.slice(0, 9).map((sub) => {
+                      const subPlayer = convertOpponentPlayerToPlayer(sub, opponentTeamName);
+                      const evB = getLiveEventBadgeForPlayer(sub.name, currentFixture.detailedEvents);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => onSelectPlayer(subPlayer)}
+                          className={`px-2 py-0.5 rounded-lg border font-bold transition-all active:scale-95 flex items-center gap-1 ${
+                            evB.subInMinute
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                              : isPro
+                              ? 'bg-slate-900 border-slate-800 text-slate-200'
+                              : 'bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <span className="font-mono text-[9px] text-red-500">#{sub.number}</span>
+                          <span>{sub.name.split(' ').slice(0, 2).join(' ')}</span>
+                          {evB.subInMinute && (
+                            <span className="text-[8.5px] font-mono font-black text-emerald-500">
+                              🔼{evB.subInMinute}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
           </div>
         </div>
       )}

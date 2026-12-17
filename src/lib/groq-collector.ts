@@ -2120,6 +2120,34 @@ export async function fetchOfficialILeagueMatchSummary(
       }
     }
 
+    // Substitution blocks: `62' | PEMAIN MASUK | masuk menggantikan PEMAIN KELUAR` atau `menggantikan`
+    const subRegex =
+      /\|\s*(\d{1,3}(?:\+\d{1,2})?')\s*\|\s*([^|]+?)\s*\|\s*(?:masuk\s+)?menggantikan\s+([^|.\n]+?)(?:\s*\||$)/gi;
+    let sm: RegExpExecArray | null;
+    while ((sm = subRegex.exec(cleanText)) !== null) {
+      const minute = sm[1].trim();
+      const rawIn = sm[2].trim();
+      const rawOut = sm[3].trim();
+      const normIn = normalizeILeaguePlayerName(rawIn);
+      const normOut = normalizeILeaguePlayerName(rawOut);
+      const teamSide: 'home' | 'away' =
+        normIn.isPersibSquad || normOut.isPersibSquad ? persibSide : oppSide;
+      const dedupeKey = `sub-${minute}-${normIn.display.toLowerCase()}`;
+      if (!seenEventKeys.has(dedupeKey) && normIn.display) {
+        seenEventKeys.add(dedupeKey);
+        linimasaEvents.push({
+          minute,
+          type: 'sub',
+          team: teamSide,
+          player: normIn.display,
+          subOut: normOut.display || undefined,
+          detail: normOut.display
+            ? `Masuk menggantikan ${normOut.display} (I-League)`
+            : 'Pergantian Pemain (I-League)',
+        });
+      }
+    }
+
     const parseMinNum = (m: string) => {
       const mt = m.match(/(\d{1,3})(?:\+(\d{1,2}))?/);
       return mt ? parseInt(mt[1], 10) * 10 + (mt[2] ? parseInt(mt[2], 10) : 0) : 999;
@@ -2149,10 +2177,19 @@ export async function fetchOfficialILeagueMatchSummary(
               },
               ...linimasaEvents.map((ev) => ({
                 minute: ev.minute,
-                type: ev.type === 'goal' ? ('goal' as const) : ('card' as const),
+                type:
+                  ev.type === 'goal'
+                    ? ('goal' as const)
+                    : ev.type === 'sub'
+                    ? ('sub' as const)
+                    : ('card' as const),
                 text:
                   ev.type === 'goal'
                     ? `GOOOL! ${ev.player} mencetak gol (${ev.detail})`
+                    : ev.type === 'sub'
+                    ? ev.subOut
+                      ? `Pergantian (${ev.minute}): ${ev.player} masuk menggantikan ${ev.subOut}.`
+                      : `Pergantian (${ev.minute}): ${ev.player} masuk.`
                     : `${ev.type === 'red_card' ? 'Kartu Merah' : 'Kartu Kuning'}: ${ev.player}`,
               })),
               ...(status === 'FINISHED'
